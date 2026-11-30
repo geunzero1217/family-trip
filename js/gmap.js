@@ -81,6 +81,30 @@
       this.token = null; // 고르면 검색 묶음 끝
       return { pid: placeId, name: pl.displayName || '', addr: pl.formattedAddress || '', lat: pl.location.lat(), lng: pl.location.lng(), url: pl.googleMapsURI || '' };
     },
+    /* 대표 사진 : 장소 번호 → 사진 주소 (기기에 3일 보관, 사진 주소 자체는 요금 없음)
+       요금이 드는 건 사진 주소를 처음 받아 올 때 한 번 (기기당 하루 150번까지) */
+    _ph: {},
+    photo(pid) {
+      if (!pid || !this.ok()) return Promise.resolve(null);
+      const k = 'kmj.ph.' + pid, c = LS.get(k, null);
+      if (c && Date.now() - c.t < 3 * 864e5) return Promise.resolve(c.u ? c : null);
+      if (this._ph[pid]) return this._ph[pid];
+      return this._ph[pid] = (async () => {
+        try {
+          if (!this.spend('ph', 150)) return null;
+          const key = encodeURIComponent(this.key());
+          const d = await fetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(pid) + '?fields=photos&key=' + key).then(r => r.json());
+          const ph = d.photos && d.photos[0];
+          if (!ph) { LS.set(k, { u: '', t: Date.now() }); return null; }
+          const m = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=600&skipHttpRedirect=true&key=' + key).then(r => r.json());
+          const a = (ph.authorAttributions || [])[0];
+          const v = { u: m.photoUri || '', by: a ? a.displayName : '', t: Date.now() };
+          LS.set(k, v);
+          return v.u ? v : null;
+        } catch (e) { return null; } finally { delete this._ph[pid]; }
+      })();
+    },
+    forgetPhoto(pid) { LS.set('kmj.ph.' + pid, null); },
     /* 상세 화면용 임베드 주소 (Maps Embed API, 장소 번호로 정확히) */
     embed(pid, q) {
       return 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(this.key()) + '&language=ko&region=JP&q=' +

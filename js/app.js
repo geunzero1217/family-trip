@@ -286,7 +286,7 @@
       ${opts.wish ? '' : `<div class="tl-rail"><span class="tl-num">${i + 1}</span></div>`}
       <div class="tl-swipe"><button class="tl-del" data-act="delPlace" data-id="${p.id}">${I.u('trash')}<span>삭제</span></button>
       <div class="tl-card" data-act="showPlace" data-id="${p.id}">
-        <div class="cat-ic" style="background:${c.bg}">${I.c(c.icon)}</div>
+        <div class="cat-ic" style="background:${c.bg}" ${p.pid ? `data-photo="${esc(p.pid)}"` : ''}>${I.c(c.icon)}</div>
         <div class="tl-body">
           <div class="tl-top">${p.time ? `<span class="tl-time">${esc(p.time)}</span>` : ''}<span class="tl-cat">${c.name}</span></div>
           <b class="tl-title">${esc(p.title)}</b>
@@ -471,6 +471,7 @@
     const c = catOf(p.cat), cost = placeCost(p.id);
     const when = p.day ? `${p.day}일차 ${mdw(dayDate(p.day))}${p.time ? ' ' + p.time : ''}` : '가볼만한 곳';
     const body = `<div class="pd">
+      ${p.pid && window.GMap && GMap.ok() ? `<div class="pd-photo" data-photo="${esc(p.pid)}" data-big="1"></div>` : ''}
       ${placeFrame(p, 'tall')}
       ${p.addr ? `<p class="pd-addr">${esc(p.addr)}</p>` : ''}
       <div class="pd-h"><div class="cat-ic" style="background:${c.bg}">${I.c(c.icon)}</div><div><small>${c.name}, ${esc(when)}</small><b>${esc(p.title)}</b></div></div>
@@ -481,6 +482,7 @@
       <div class="form-foot">${p.day === 0 ? `<button type="button" class="btn-del soft" data-assign>일정에 넣기</button>` : ''}<button type="button" class="btn-pri" data-edit>${I.u('edit')} 수정</button></div></div>`;
     openSheet({
       title: p.title, body, cls: 'tallsheet', mount(w) {
+        hydratePhotos(w);
         $('[data-edit]', w).onclick = () => { closeSheet(); setTimeout(() => editPlace(id), 150); };
         const a = $('[data-assign]', w); if (a) a.onclick = () => { closeSheet(); setTimeout(() => assignDay(id), 150); };
       },
@@ -923,7 +925,21 @@
     if (drag || stack.length || (a && $('#app').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) { pendingRender = true; return; }
     render();
   }
+  /* 구글 대표 사진 채우기 */
+  function hydratePhotos(root) {
+    if (!window.GMap || !GMap.ok()) return;
+    $$('[data-photo]', root).forEach(async el => {
+      if (el.dataset.done) return; el.dataset.done = '1';
+      const v = await GMap.photo(el.dataset.photo); if (!v || !el.isConnected) return;
+      const img = new Image(); img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+      img.onload = () => { el.classList.add('has-photo'); };
+      img.onerror = () => { img.remove(); GMap.forgetPhoto(el.dataset.photo); };
+      img.src = v.u; el.appendChild(img);
+      if (el.dataset.big && v.by) { const s = document.createElement('small'); s.textContent = '사진 : ' + v.by + ' (Google 지도)'; el.appendChild(s); }
+    });
+  }
   function hydrate(root) {
+    hydratePhotos(root);
     $$('[data-img]', root).forEach(async el => {
       const d = await Files.load(el.dataset.img);
       if (d) { el.style.backgroundImage = `url("${d}")`; el.classList.add('has'); } else el.classList.add('missing');
