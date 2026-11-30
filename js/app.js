@@ -90,6 +90,7 @@
   const pname = id => { const p = S.get(id); return p ? p.name : ''; };
   const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
   function mapUrl(p) {
+    if (p.pid) return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.title || p.addr || '') + '&query_place_id=' + encodeURIComponent(p.pid);
     const l = (p.link || '').trim();
     if (/^https?:\/\//.test(l)) return l;
     const q = l || (p.title + ' ' + (trip().city || ''));
@@ -110,9 +111,20 @@
   }
   const embedUrl = q => 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&hl=ko&z=15&output=embed';
   const mapFrame = (q, cls) => `<div class="mapbox ${cls || ''}"><iframe src="${esc(embedUrl(q))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="지도"></iframe></div>`;
-  const dirUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(mapQuery(p));
+  const dirUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(p.pid ? p.title : mapQuery(p)) + (p.pid ? '&destination_place_id=' + encodeURIComponent(p.pid) : '');
+  /* 고른 장소(pid)면 구글 장소 번호로 정확하게, 아니면 이름 검색 지도 */
+  const placeFrame = (p, cls) => p.pid && window.GMap && GMap.ok()
+    ? `<div class="mapbox ${cls || ''}"><iframe src="${esc(GMap.embed(p.pid))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="지도"></iframe></div>`
+    : mapFrame(p.lat ? p.lat + ',' + p.lng : mapQuery(p), cls);
   function routeUrl(list) {
-    const qs = list.map(mapQuery);
+    if (list.length && list.every(p => p.pid)) {
+      const last = list[list.length - 1], mids = list.slice(0, -1).slice(0, 9);
+      let u = 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(last.title) + '&destination_place_id=' + encodeURIComponent(last.pid);
+      if (mids.length) u += '&origin=' + encodeURIComponent(mids[0].title) + '&origin_place_id=' + encodeURIComponent(mids[0].pid);
+      if (mids.length > 1) u += '&waypoints=' + encodeURIComponent(mids.slice(1).map(x => x.title).join('|')) + '&waypoint_place_ids=' + encodeURIComponent(mids.slice(1).map(x => x.pid).join('|'));
+      return u;
+    }
+    const qs = list.map(x => x.lat ? x.lat + ',' + x.lng : mapQuery(x));
     if (!qs.length) return '';
     const dest = qs[qs.length - 1], mids = qs.slice(0, -1).slice(0, 9);
     return 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(dest) + (mids.length ? '&origin=' + encodeURIComponent(mids[0]) + (mids.length > 1 ? '&waypoints=' + encodeURIComponent(mids.slice(1).join('|')) : '') : '');
@@ -323,15 +335,21 @@
     const old = id ? S.get(id) : null;
     const p = old ? Object.assign({}, old) : Object.assign({ id: uid('p'), type: 'place', title: '', cat: 'sight', day: ui.day == null ? 1 : ui.day, time: '', memo: '', link: '' }, preset || {});
     p.cat = catOf(p.cat).id;
+    const live = window.GMap && GMap.ok();
+    let pick = p.pid ? { pid: p.pid, lat: p.lat, lng: p.lng, addr: p.addr, url: p.link } : null;
     const ex = old ? S.list('expense').find(e => e.placeId === id) : null;
     const body = `<form class="form">
       <div class="fld"><span>분류</span>${chips('cat', CATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), p.cat, 'cats')}</div>
-      <label class="fld"><span>장소 이름</span><input name="title" value="${esc(p.title)}" placeholder="예 : 구마모토성" required autocomplete="off" ${old ? '' : 'autofocus'}></label>
+      <div class="fld"><span>장소 이름</span><input name="title" value="${esc(p.title)}" placeholder="예 : 구마모토성, 스가노야" required autocomplete="off" ${old ? '' : 'autofocus'}>
+        <div class="sugg" id="sugg"></div></div>
       <div class="fld"><span>지도</span>
-        <div id="pmap">${p.title || p.link ? mapFrame(mapQuery(p)) : `<div class="mapbox empty-map">${I.c('pin')}<p>이름 입력하면 구글 지도에서 찾아서 표시</p></div>`}</div>
+        <div id="pmap">${live ? `<div class="mapbox tall live"></div>` : p.title || p.link ? placeFrame(p) : `<div class="mapbox empty-map">${I.c('pin')}<p>이름 입력하면 구글 지도에서 찾아서 표시</p></div>`}</div>
+        <p class="picked" id="picked">${p.pid ? `${I.u('check')}<span><b>${esc(p.title)}</b>${esc(p.addr || '')}</span>` : ''}</p>
+        ${live ? `<small class="hint">이름 입력 후 후보에서 고르기, 또는 지도에서 장소 아이콘 누르기</small>` : ''}
+        <details class="more" ${live ? '' : 'open'}><summary>구글 지도 링크로 넣기</summary>
         <div class="map-tools"><a class="btn-ghost" id="gm-open" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} 구글 지도에서 찾기</a><button type="button" class="btn-ghost" data-paste>${I.u('copy')} 링크 붙여넣기</button></div>
-        <input name="link" value="${esc(p.link)}" placeholder="다른 곳이 나오면 : 구글 지도 공유 링크나 주소" autocomplete="off">
-        <small class="hint">구글 지도에서 장소 찾기 → 공유 → 링크 복사 → 여기 붙여넣기</small></div>
+        <input name="link" value="${esc(p.link)}" placeholder="구글 지도 공유 링크나 주소" autocomplete="off">
+        <small class="hint">구글 지도에서 장소 찾기 → 공유 → 링크 복사 → 여기 붙여넣기</small></details></div>
       <div class="fld"><span>날짜</span>${chips('day', dayOpts('가고 싶은 곳'), p.day)}</div>
       <div class="fld"><span>시간</span><div class="row"><input type="time" name="time" value="${esc(p.time)}"><button type="button" class="btn-ghost" data-clear="time">시간 지우기</button></div></div>
       <label class="fld"><span>메모</span><textarea name="memo" rows="3" placeholder="영업시간, 먹을 메뉴, 예약 여부">${esc(p.memo)}</textarea></label>
@@ -353,7 +371,43 @@
           if (!v.title && !v.link) return;
           $('#pmap', w).innerHTML = mapFrame(q);
         };
-        f.addEventListener('input', e => { if (e.target.name === 'title' || e.target.name === 'link') { clearTimeout(mt); mt = setTimeout(refreshMap, 700); } });
+        /* 구글 지도 키 있으면 : 지도 안에서 고르기 */
+        let pm = null, st = null, sq = '';
+        const setPick = pl => {
+          pick = pl; f.title.value = pl.name || f.title.value; f.link.value = pl.url || '';
+          $('#picked', w).innerHTML = `${I.u('check')}<span><b>${esc(pl.name)}</b>${esc(pl.addr)}</span>`;
+          $('#sugg', w).innerHTML = ''; sq = f.title.value;
+        };
+        const fallback = () => { if (!$('#pmap iframe', w)) { lastQ = ''; refreshMap(); } };
+        if (live) {
+          GMap.picker($('#pmap .live', w), pick, setPick).then(x => { pm = x; }).catch(() => { $('#pmap', w).innerHTML = ''; fallback(); });
+          window.onGmapFail = () => { if (w.isConnected) { $('#pmap', w).innerHTML = ''; fallback(); } };
+        }
+        const runSuggest = async () => {
+          const q = f.title.value.trim();
+          if (q === sq) return; sq = q;
+          const box = $('#sugg', w);
+          if (!q) { box.innerHTML = ''; return; }
+          try {
+            const list = await GMap.suggest(q);
+            if (f.title.value.trim() !== q) return;
+            box.innerHTML = list.length ? list.map(s => `<button type="button" data-pid="${esc(s.id)}">${I.u('map')}<span><b>${esc(s.main)}</b><small>${esc(s.sub)}</small></span></button>`).join('') : `<p class="sugg-none">후보 없음. 지도에서 직접 누르기</p>`;
+          } catch (e) { box.innerHTML = ''; }
+        };
+        $('#sugg', w).addEventListener('click', async e => {
+          const b = e.target.closest('[data-pid]'); if (!b) return;
+          b.classList.add('on');
+          try { const pl = await GMap.details(b.dataset.pid); setPick(pl); if (pm) pm.show({ lat: pl.lat, lng: pl.lng }, 16); }
+          catch (err) { toast('장소 정보를 못 불러옴'); }
+        });
+        f.addEventListener('input', e => {
+          if (live && pm) {
+            if (e.target.name === 'title') { clearTimeout(st); st = setTimeout(runSuggest, 250); }
+            if (e.target.name === 'link') $('#gm-open', w).href = mapUrl({ title: f.title.value, link: f.link.value });
+            return;
+          }
+          if (e.target.name === 'title' || e.target.name === 'link') { clearTimeout(mt); mt = setTimeout(refreshMap, 700); }
+        });
         $('[data-paste]', w).onclick = async () => {
           try { const t = (await navigator.clipboard.readText() || '').trim(); if (!t) { toast('복사한 내용 없음'); return; } f.link.value = t; refreshMap(); }
           catch (e) { toast('아래 칸을 길게 눌러 붙여넣기'); f.link.focus(); }
@@ -363,7 +417,9 @@
           const v = formVals(f); if (!v.title) return;
           const day = Number(v.day) || 0;
           const moved = !old || old.day !== day || old.time !== v.time;
-          Object.assign(p, { title: v.title, cat: v.cat, day, time: v.time, link: v.link, memo: v.memo });
+          if (pick && v.link && pick.url && v.link !== pick.url) pick = null; // 링크를 직접 바꾸면 고른 장소 대신 링크
+          Object.assign(p, { title: v.title, cat: v.cat, day, time: v.time, link: v.link, memo: v.memo },
+            pick ? { pid: pick.pid, lat: pick.lat, lng: pick.lng, addr: pick.addr } : { pid: '', lat: null, lng: null, addr: '' });
           if (moved) p.order = orderFor(day, v.time, p.id);
           const arr = [p];
           const amt = num(v.amount);
@@ -387,7 +443,8 @@
     const c = catOf(p.cat), cost = placeCost(p.id);
     const when = p.day ? `${p.day}일차 ${mdw(dayDate(p.day))}${p.time ? ' ' + p.time : ''}` : '가고 싶은 곳';
     const body = `<div class="pd">
-      ${mapFrame(mapQuery(p), 'tall')}
+      ${placeFrame(p, 'tall')}
+      ${p.addr ? `<p class="pd-addr">${esc(p.addr)}</p>` : ''}
       <div class="pd-h"><div class="cat-ic" style="background:${c.bg}">${I.c(c.icon)}</div><div><small>${c.name}, ${esc(when)}</small><b>${esc(p.title)}</b></div></div>
       ${p.memo ? `<p class="pd-memo">${esc(p.memo)}</p>` : ''}
       <div class="pd-btns"><a class="btn-soft" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} 구글 지도 앱</a><a class="btn-soft" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">${I.u('right')} 길찾기</a></div>
@@ -947,6 +1004,7 @@
       if (S.pin) {
         /* 예전 숫자 비밀번호로 들어온 기기는 긴 열쇠로 바꿈 */
         if (S.pin.length < 12) { try { const r = await Sync.call('ping', {}); if (r.ok && r.key) S.setPin(r.key); } catch (e) { /* 다음에 */ } }
+        Sync.call('ping', {}).then(r => { if (r && r.ok) GMap.setKey(r.mapsKey || ''); }).catch(() => { });
         await Sync.run(); if (!S.get('trip') && Sync.lastOk) seed(); if (Sync.lastOk) fillFlightTimes(); render(); ensureTodayRate();
       }
       setInterval(() => { if (document.visibilityState === 'visible') Sync.run().then(ensureTodayRate); }, 20000);

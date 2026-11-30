@@ -5,11 +5,13 @@ const root = __dirname, port = Number(process.argv[2]) || 8090;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
 const mock = { pin: '', srv: 0, items: {}, files: {} };
+// 구글 지도 키 : server/key.gs의 MAPS_KEY (저장소에는 없음)
+const mapsKey = () => { try { return (fs.readFileSync(path.join(root, 'server/key.gs'), 'utf8').match(/MAPS_KEY\s*=\s*'([^']*)'/) || [])[1] || ''; } catch (e) { return ''; } };
 function api(req) {
   // 가족 링크 열쇠 흉내 : http://localhost:8090/?server=1#k=localtestkey0000
   const KEY = 'localtestkey0000';
   if (String(req.pin || '') !== KEY && String(req.pin || '') !== '1234') return { ok: false, code: 'pin', error: '가족 링크가 아님' };
-  if (req.action === 'ping') return { ok: true, key: KEY };
+  if (req.action === 'ping') return { ok: true, key: KEY, mapsKey: mapsKey() };
   if (req.action === 'pull') {
     const since = Number(req.since) || 0; let max = since; const items = [];
     Object.values(mock.items).forEach(r => { if (r.srv > since) { items.push(JSON.parse(r.json)); max = Math.max(max, r.srv); } });

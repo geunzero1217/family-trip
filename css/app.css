@@ -374,3 +374,21 @@ details.more .money-in input { background: #fff; }
 
 .toast { position: fixed; z-index: 99; left: 50%; bottom: calc(var(--tab-h) + var(--safe-b) + 90px); transform: translate(-50%, 20px); background: rgba(25, 31, 40, .92); color: #fff; padding: 11px 18px; border-radius: 99px; font-weight: 700; font-size: .92rem; opacity: 0; transition: all .25s; pointer-events: none; white-space: nowrap; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 장소 고르기 : 후보 목록, 고른 장소 */
+.sugg { display: flex; flex-direction: column; margin-top: 6px; }
+.sugg:empty { display: none; }
+.sugg button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; color: var(--text); }
+.sugg button + button { border-top: 1px solid var(--line); border-radius: 0; }
+.sugg button .ui { flex: none; width: 1.1rem; height: 1.1rem; color: var(--pri); }
+.sugg button span { display: flex; flex-direction: column; min-width: 0; }
+.sugg button b { font-weight: 700; }
+.sugg button small { color: var(--sub); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sugg button.on { background: var(--pri-soft); }
+.sugg-none { margin: 4px 2px; color: var(--sub); font-size: .84rem; }
+.picked { display: flex; gap: 8px; align-items: flex-start; margin: 8px 2px 0; font-size: .84rem; color: var(--sub); }
+.picked:empty { display: none; }
+.picked .ui { flex: none; width: 1.1rem; height: 1.1rem; color: var(--green); margin-top: 2px; }
+.picked span { display: flex; flex-direction: column; }
+.picked b { color: var(--text); font-weight: 700; }
+.pd-addr { margin: 8px 2px 0; font-size: .84rem; color: var(--sub); }

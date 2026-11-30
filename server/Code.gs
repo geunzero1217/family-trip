@@ -1,6 +1,7 @@
 /* 가족여행 공유 서버 (구글 시트에 연결된 Apps Script)
    시트 탭 : items (일정, 비용, 예약 등), files (사진을 잘라서 저장)
-   접근 : 가족 링크 끝의 #k=열쇠 (key.gs의 FAMILY_KEY, 공개 저장소에는 없음) */
+   접근 : 가족 링크 끝의 #k=열쇠 (key.gs의 FAMILY_KEY, 공개 저장소에는 없음)
+   구글 지도 키 : key.gs의 MAPS_KEY (있으면 ping 응답으로 가족 기기에만 전달) */
 
 const CHUNK = 45000;
 
@@ -13,8 +14,9 @@ function doPost(e) {
   const given = String(req.pin || '');
   if (given !== FAMILY_KEY) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
 
-  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY });
+  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY, mapsKey: typeof MAPS_KEY === 'string' ? MAPS_KEY : '' });
   if (req.action === 'file') return out(getFile(String(req.id || '')));
+  if (req.action === 'search') return out(search(String(req.q || '').slice(0, 100)));
 
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
@@ -101,6 +103,23 @@ function getFile(id) {
   const total = Number(sh.getRange(row, 3).getValue()) || 1;
   const rows = sh.getRange(row, 1, total, 4).getValues().filter(r => r[0] === id).sort((a, b) => a[1] - b[1]);
   return { ok: true, data: rows.map(r => r[3]).join('') };
+}
+
+/* 장소 이름 → 후보 목록 (구글 지오코더, 키 필요 없음). 구마모토 주변 우선 */
+function search(q) {
+  if (!q.trim()) return { ok: true, results: [] };
+  const seen = {}, results = [];
+  const add = r => (r.results || []).forEach(x => {
+    if (seen[x.place_id] || results.length >= 8) return;
+    seen[x.place_id] = 1;
+    const c = x.address_components || [];
+    const isPlace = (x.types || []).some(t => /establishment|point_of_interest|tourist|park|natural|premise|transit|airport/.test(t));
+    results.push({ name: isPlace && c[0] ? c[0].long_name : '', addr: x.formatted_address, lat: x.geometry.location.lat, lng: x.geometry.location.lng, pid: x.place_id, types: (x.types || []).slice(0, 3) });
+  });
+  ['ko', 'ja'].forEach(lang => {
+    try { add(Maps.newGeocoder().setLanguage(lang).setRegion('jp').setBounds(32.4, 130.3, 33.3, 131.4).geocode(q)); } catch (e) { }
+  });
+  return { ok: true, results };
 }
 
 /* 편집기에서 한 번 실행 : 권한 허용 + 시트 탭 만들기 */
