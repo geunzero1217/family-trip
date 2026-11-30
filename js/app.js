@@ -9,14 +9,9 @@
 
   const CATS = [
     { id: 'sight', name: '관광', icon: 'castle', bg: '#FFF1CC' },
-    { id: 'food', name: '맛집', icon: 'ramen', bg: '#FFE4D6' },
+    { id: 'food', name: '식당', icon: 'ramen', bg: '#FFE4D6' },
     { id: 'cafe', name: '카페', icon: 'coffee', bg: '#F3E8DF' },
-    { id: 'onsen', name: '온천', icon: 'onsen', bg: '#DDF0FF' },
     { id: 'shop', name: '쇼핑', icon: 'bag', bg: '#FFE3EE' },
-    { id: 'nature', name: '자연', icon: 'mountain', bg: '#E0F4DF' },
-    { id: 'move', name: '이동', icon: 'train', bg: '#D9F5F1' },
-    { id: 'car', name: '렌터카', icon: 'car', bg: '#FFF4D9' },
-    { id: 'stay', name: '숙소', icon: 'bed', bg: '#E9E8FF' },
     { id: 'etc', name: '기타', icon: 'pin', bg: '#EFF1F3' },
   ];
   const ECATS = [
@@ -29,7 +24,7 @@
   ];
   const P2E = { sight: 'sight', food: 'food', cafe: 'food', onsen: 'sight', shop: 'shop', nature: 'sight', move: 'move', car: 'move', stay: 'stay', etc: 'etc' };
   const FILE_LABELS = ['비짓재팬 QR', '입국 심사 QR', '세관 QR', '여권', '기타'];
-  const catOf = id => CATS.find(c => c.id === id) || CATS[CATS.length - 1];
+  const catOf = id => CATS.find(c => c.id === id) || CATS[CATS.length - 1]; // 예전 분류(온천, 자연 등)는 기타
   const ecatOf = id => ECATS.find(c => c.id === id) || ECATS[ECATS.length - 1];
   const TABS = [
     { id: 'plan', name: '일정', icon: 'tCal', fab: '장소 추가' },
@@ -39,7 +34,7 @@
     { id: 'check', name: '준비', icon: 'tBag', fab: '메모 추가' },
   ];
 
-  const ui = { tab: LS.get('kmj.tab', 'plan'), day: null, reorder: false, dayMapOpen: true };
+  const ui = { tab: LS.get('kmj.tab', 'plan'), day: null, reorder: false };
 
   /* ---------- 날짜, 돈 ---------- */
   const WD = '일월화수목금토';
@@ -295,11 +290,8 @@
       ${list.length > 1 ? `<button class="mini-btn ${ui.reorder ? 'on' : ''}" data-act="reorder">${ui.reorder ? '순서 편집 끝' : '순서 편집'}</button>` : ''}</section>`;
     if (todays.length) h += `<div class="today-bk">${todays.map(b => miniBooking(b)).join('')}</div>`;
     if (list.length) {
-      h += `<details class="daymap" ${ui.dayMapOpen ? 'open' : ''} data-daymap><summary>${I.u('map')}<b>${d}일차 지도</b><span>${list.length}곳</span></summary>
-        <div class="daymap-pick">${list.map((p, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" data-mq="${esc(mapQuery(p))}"><i>${i + 1}</i>${esc(p.title)}</button>`).join('')}</div>
-        ${mapFrame(mapQuery(list[0]), 'tall')}
-        ${list.length > 1 ? `<a class="btn-soft route" href="${esc(routeUrl(list))}" target="_blank" rel="noopener">${I.u('map')} 순서대로 길찾기 (구글 지도)</a>` : ''}</details>`;
       h += `<ol class="timeline">${list.map((p, i) => placeCard(p, i, { reorder: ui.reorder })).join('')}</ol>`;
+      if (list.length > 1) h += `<a class="btn-soft route" href="${esc(routeUrl(list))}" target="_blank" rel="noopener">${I.u('map')} ${d}일차 순서대로 길찾기 (구글 지도)</a>`;
     }
     else h += empty('calendar', '아직 일정 없음', '아래 + 버튼으로 장소 추가 또는 가고 싶은 곳에서 골라 넣기', `<button class="btn-soft" data-act="day" data-day="0">가고 싶은 곳 보기</button>`);
     h += `<button class="add-row" data-act="addPlace">${I.u('plus')}<span>${d}일차에 장소 추가</span></button>`;
@@ -330,15 +322,16 @@
   function editPlace(id, preset) {
     const old = id ? S.get(id) : null;
     const p = old ? Object.assign({}, old) : Object.assign({ id: uid('p'), type: 'place', title: '', cat: 'sight', day: ui.day == null ? 1 : ui.day, time: '', memo: '', link: '' }, preset || {});
+    p.cat = catOf(p.cat).id;
     const ex = old ? S.list('expense').find(e => e.placeId === id) : null;
     const body = `<form class="form">
+      <div class="fld"><span>분류</span>${chips('cat', CATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), p.cat, 'cats')}</div>
       <label class="fld"><span>장소 이름</span><input name="title" value="${esc(p.title)}" placeholder="예 : 구마모토성" required autocomplete="off" ${old ? '' : 'autofocus'}></label>
       <div class="fld"><span>지도</span>
         <div id="pmap">${p.title || p.link ? mapFrame(mapQuery(p)) : `<div class="mapbox empty-map">${I.c('pin')}<p>이름 입력하면 구글 지도에서 찾아서 표시</p></div>`}</div>
         <div class="map-tools"><a class="btn-ghost" id="gm-open" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} 구글 지도에서 찾기</a><button type="button" class="btn-ghost" data-paste>${I.u('copy')} 링크 붙여넣기</button></div>
         <input name="link" value="${esc(p.link)}" placeholder="다른 곳이 나오면 : 구글 지도 공유 링크나 주소" autocomplete="off">
         <small class="hint">구글 지도에서 장소 찾기 → 공유 → 링크 복사 → 여기 붙여넣기</small></div>
-      <div class="fld"><span>분류</span>${chips('cat', CATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), p.cat, 'cats')}</div>
       <div class="fld"><span>날짜</span>${chips('day', dayOpts('가고 싶은 곳'), p.day)}</div>
       <div class="fld"><span>시간</span><div class="row"><input type="time" name="time" value="${esc(p.time)}"><button type="button" class="btn-ghost" data-clear="time">시간 지우기</button></div></div>
       <label class="fld"><span>메모</span><textarea name="memo" rows="3" placeholder="영업시간, 먹을 메뉴, 예약 여부">${esc(p.memo)}</textarea></label>
@@ -716,12 +709,13 @@
 
   /* ---------- 준비 ---------- */
   function viewCheck() {
-    const cs = S.list('check').sort(byOrder), done = cs.filter(c => c.done).length;
+    const cs = S.list('check').sort((a, b) => (b.star ? 1 : 0) - (a.star ? 1 : 0) || byOrder(a, b)), done = cs.filter(c => c.done).length;
     let h = `<section class="card">
       <div class="prog-h"><h3 class="card-t">준비물</h3><span>${cs.length}개 중 ${done}개 완료</span></div>
       <div class="prog"><i style="width:${cs.length ? done / cs.length * 100 : 0}%"></i></div>
       <form class="add-check" data-form="check"><input name="t" placeholder="준비물 추가" autocomplete="off"><button aria-label="추가">${I.u('plus')}</button></form>
-      <ul class="checks">${cs.map(c => `<li class="${c.done ? 'done' : ''}"><button class="ck" data-act="toggle" data-id="${c.id}" aria-label="완료 표시">${I.u('check')}</button><span data-act="editCheck" data-id="${c.id}">${esc(c.text)}${c.done && c.by ? `<small>${esc(pname(c.by))}</small>` : ''}</span></li>`).join('')}</ul>
+      <ul class="checks" data-sortable>${cs.map(c => `<li class="${c.done ? 'done' : ''}${c.star ? ' starred' : ''}" data-id="${c.id}" data-star="${c.star ? 1 : 0}"><button class="ck" data-act="toggle" data-id="${c.id}" aria-label="완료 표시">${I.u('check')}</button><span data-act="editCheck" data-id="${c.id}">${esc(c.text)}${c.done && c.by ? `<small>${esc(pname(c.by))}</small>` : ''}</span><button class="star" data-act="star" data-id="${c.id}" aria-label="별표">${I.u('star')}</button></li>`).join('')}</ul>
+      <p class="hint-line">별표는 맨 위, 꾹 눌러서 끌면 순서 변경</p>
     </section>`;
     const notes = S.list('note').sort((a, b) => b.updatedAt - a.updatedAt);
     h += `<h3 class="sec">${I.c('note', 'ic s')}공유 메모</h3>`;
@@ -832,7 +826,7 @@
   }
   function softRender() {
     const a = document.activeElement;
-    if (stack.length || (a && $('#app').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) { pendingRender = true; return; }
+    if (drag || stack.length || (a && $('#app').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) { pendingRender = true; return; }
     render();
   }
   function hydrate(root) {
@@ -844,7 +838,7 @@
   S.on(src => {
     if (src === 'sync') { const s = $('#sync'); if (s) s.innerHTML = syncPill(); return; }
     if (src === 'pin') { closeAll(); render(); return; }
-    if (src === 'local') { if (!stack.length) render(); else pendingRender = true; return; }
+    if (src === 'local') { if (!stack.length && !drag) render(); else pendingRender = true; return; }
     softRender();
   });
   document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !stack.length) softRender(); }, 50));
@@ -867,6 +861,7 @@
     addDoc(el) { addDoc(el.dataset.id); },
     view(el) { openViewer(el.dataset.owner, Number(el.dataset.i)); },
     toggle(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { done: !c.done })); },
+    star(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { star: !c.star })); },
     editCheck(el) { editCheck(el.dataset.id); },
     editNote(el) { editNote(el.dataset.id); },
     addNote() { editNote(null); },
@@ -878,16 +873,55 @@
       ({ plan: () => editPlace(null, { day: ui.day == null ? 1 : ui.day }), book: chooseBooking, money: () => editExpense(null), people: () => editPerson(null), check: () => editNote(null) }[ui.tab] || (() => { }))();
     },
   };
-  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-daymap]')) ui.dayMapOpen = e.target.open; }, true);
+  /* 꾹 눌러서 순서 바꾸기 (준비물) : 0.4초 누르면 잡힘, 같은 묶음(별표, 일반) 안에서만 이동 */
+  let drag = null, noClick = false;
+  document.addEventListener('pointerdown', e => {
+    const li = e.target.closest('[data-sortable] > li');
+    if (!li || e.button > 0) return;
+    const y0 = e.clientY, x0 = e.clientX;
+    const off = () => { clearTimeout(t); document.removeEventListener('pointermove', early); document.removeEventListener('pointerup', off); document.removeEventListener('pointercancel', off); };
+    const early = ev => { if (Math.abs(ev.clientY - y0) > 8 || Math.abs(ev.clientX - x0) > 8) off(); };
+    const t = setTimeout(() => { off(); startDrag(li); }, 400);
+    document.addEventListener('pointermove', early);
+    document.addEventListener('pointerup', off);
+    document.addEventListener('pointercancel', off);
+  });
+  function startDrag(li) {
+    drag = { li, ul: li.parentElement };
+    li.classList.add('dragging'); document.body.classList.add('no-select');
+    if (navigator.vibrate) navigator.vibrate(15);
+    document.addEventListener('pointermove', moveDrag);
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+  }
+  function moveDrag(e) {
+    if (!drag) return;
+    const { li, ul } = drag;
+    const sibs = $$(':scope > li', ul).filter(x => x !== li && x.dataset.star === li.dataset.star);
+    for (const s of sibs) {
+      const r = s.getBoundingClientRect(), mid = r.top + r.height / 2;
+      const above = li.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_PRECEDING;
+      if (above && e.clientY < mid) { ul.insertBefore(li, s); break; }
+      if (!above && e.clientY > mid) s.after(li);
+    }
+  }
+  function endDrag() {
+    if (!drag) return;
+    const { li, ul } = drag; drag = null;
+    li.classList.remove('dragging'); document.body.classList.remove('no-select');
+    document.removeEventListener('pointermove', moveDrag);
+    document.removeEventListener('pointerup', endDrag);
+    document.removeEventListener('pointercancel', endDrag);
+    noClick = true; setTimeout(() => { noClick = false; }, 350);
+    const ch = [];
+    $$(':scope > li', ul).forEach((x, i) => { const c = S.get(x.dataset.id); if (c && c.order !== i + 1) ch.push(Object.assign({}, c, { order: i + 1 })); });
+    if (ch.length) S.putMany(ch); else if (pendingRender) softRender();
+  }
+  document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', e => { if (e.target.closest('[data-sortable]')) e.preventDefault(); });
+  document.addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener('click', e => {
     if (e.target.closest('a[href]')) return;
-    const mq = e.target.closest('[data-mq]');
-    if (mq) {
-      const box = mq.closest('details');
-      $$('[data-mq]', box).forEach(b => b.classList.toggle('on', b === mq));
-      $('iframe', box).src = embedUrl(mq.dataset.mq);
-      return;
-    }
     const el = e.target.closest('[data-act]');
     if (!el || !$('#app').contains(el)) return;
     const f = ACT[el.dataset.act]; if (f) { e.preventDefault(); f(el, e); }

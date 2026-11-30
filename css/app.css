@@ -226,7 +226,14 @@ h1, h2, h3, p { margin: 0; }
 .add-check input { flex: 1; min-width: 0; border: 0; background: var(--bg); border-radius: 12px; padding: 12px 14px; font-size: 1rem; outline: none; }
 .add-check button { width: 3rem; border-radius: 12px; background: var(--pri); color: #fff; display: grid; place-items: center; }
 .checks { list-style: none; padding: 0; margin: 0; }
-.checks li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.checks li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); background: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: box-shadow .15s, transform .15s; }
+.checks li.dragging { position: relative; z-index: 2; transform: scale(1.02); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); border-radius: 12px; padding-left: 8px; padding-right: 8px; }
+.checks .star { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; color: #CDD3DA; }
+.checks .star .ui { width: 1.25rem; height: 1.25rem; }
+.checks li.starred .star { color: #F5A800; }
+.checks li.starred .star .ui g { fill: #FFC93C; }
+.hint-line { margin: 10px 0 0; font-size: .78rem; color: var(--faint); }
+body.no-select { -webkit-user-select: none; user-select: none; }
 .checks li:last-child { border-bottom: 0; }
 .ck { width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 2px solid #CDD3DA; display: grid; place-items: center; color: transparent; flex: none; }
 .ck .ui { width: 1rem; height: 1rem; }
@@ -329,20 +336,7 @@ details.more summary::after { content: ' +'; }
 details.more[open] summary::after { content: ' -'; }
 details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 details.more .money-in input { background: #fff; }
-.daymap { background: #fff; border-radius: 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0, 0, 0, .04); overflow: hidden; }
-.daymap summary { display: flex; align-items: center; gap: 8px; padding: 13px 16px; cursor: pointer; list-style: none; color: var(--pri); }
-.daymap summary::-webkit-details-marker, details.more summary::-webkit-details-marker { display: none; }
-.daymap summary b { color: var(--text); font-weight: 800; }
-.daymap summary span { margin-left: auto; font-size: .82rem; color: var(--sub); font-weight: 700; }
-.daymap[open] summary span::after { content: ' 접기'; }
-.daymap:not([open]) summary span::after { content: ' 펼치기'; }
-.daymap .mapbox { border-radius: 0; }
-.daymap-pick { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; scrollbar-width: none; }
-.daymap-pick button { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .82rem; font-weight: 700; padding: 6px 11px 6px 6px; border-radius: 99px; background: var(--bg); color: var(--sub); }
-.daymap-pick button i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: #CDD3DA; color: #fff; display: grid; place-items: center; font-size: .72rem; }
-.daymap-pick button.on { background: var(--pri-soft); color: var(--pri); }
-.daymap-pick button.on i { background: var(--pri); }
-.btn-soft.route { display: flex; margin: 10px 12px 12px; }
+.btn-soft.route { display: flex; margin: 4px 0 12px; }
 .tl-cost { display: inline-block; margin-top: 6px; font-size: .74rem; font-weight: 700; }
 .pd { display: flex; flex-direction: column; gap: 14px; }
 .pd-h { display: flex; align-items: center; gap: 12px; }
