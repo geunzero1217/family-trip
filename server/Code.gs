@@ -9,10 +9,9 @@ function doGet() { return out({ ok: true, message: '여행 서버 동작 중' })
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
-  /* 가족 링크 열쇠(FAMILY_KEY, key.gs) 또는 예전 숫자 비밀번호(PIN) */
-  const pin = PropertiesService.getScriptProperties().getProperty('PIN');
+  /* 가족 링크 열쇠(FAMILY_KEY, key.gs)만 통과 */
   const given = String(req.pin || '');
-  if (!(given && (given === FAMILY_KEY || (pin && given === pin)))) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
+  if (given !== FAMILY_KEY) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
 
   if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY });
   if (req.action === 'file') return out(getFile(String(req.id || '')));
@@ -106,5 +105,5 @@ function getFile(id) {
 
 /* 편집기에서 한 번 실행 : 권한 허용 + 시트 탭 만들기 */
 function setup() { itemsSheet(); filesSheet(); Logger.log('준비 완료'); }
-/* 예전 숫자 비밀번호 지우기 (모든 기기가 열쇠로 바뀐 뒤) */
+/* 예전 숫자 비밀번호 흔적 지우기 (지금은 안 씀) */
 function resetPin() { PropertiesService.getScriptProperties().deleteProperty('PIN'); Logger.log('숫자 비밀번호 삭제'); }
