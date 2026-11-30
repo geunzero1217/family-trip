@@ -42,7 +42,11 @@
 ## 주의
 
 - 저장소가 공개여도 코드만 공개. 일정, QR, 여권 사진은 구글 시트에만 있고 가족 링크 열쇠가 있어야 읽힘. 열쇠를 저장소, 이 문서에 쓰지 말 것
-- 지도 : 키 없는 구글 지도 임베드(`maps.google.com/maps?q=...&output=embed`). 장소 추가 때 이름이나 붙여넣은 구글 지도 링크로 미리보기, 장소 상세, 일차별 지도, 순서대로 길찾기(구글 지도 URL). 짧은 공유 링크(maps.app.goo.gl)는 좌표를 못 꺼내서 지도 미리보기는 이름 검색으로 나옴
+- 지도 : 구글 지도 API 키(Maps JavaScript, Places API (New), Maps Embed 3개만 허용, 웹사이트 `https://geunzero1217.github.io/*`, `http://localhost:8090/*`만 허용)
+  - 구글 클라우드 프로젝트 `family-trip-maps-516311` (무료 체험 크레딧), 키 이름 "Maps Platform API Key"
+  - 키 값은 저장소에 없음 : `server/key.gs`의 `MAPS_KEY` → 서버 ping 응답(mapsKey) → 기기 localStorage `kmj.mapsKey` (`js/gmap.js`)
+  - 장소 추가 : 이름 입력하면 후보 목록(Places 자동완성, 구마모토 주변 우선), 지도 안 장소 아이콘 눌러 선택 → `pid`, `lat`, `lng`, `addr` 저장. 상세 지도는 Embed API(place_id), 길찾기와 "구글 지도 앱"은 place_id로 정확히
+  - 키가 없거나 막히면 예전 방식(키 없는 `maps.google.com/maps?q=...&output=embed`, 링크 붙여넣기)으로 동작
 - 항공 시각 RF362 14:15→15:30, RF361 16:30→18:10 (AeroRoutes 2026-11-09 공개 일정). 예전 데이터는 `fillFlightTimes`가 한 번 채움
 - 사이트 고친 뒤에는 `sw.js`의 `CACHE` 이름을 바꿔야 휴대폰에 새 버전이 빨리 반영됨
 - 서버 고친 뒤에는 `clasp push` 후 `clasp create-deployment -i 배포ID`로 같은 주소 유지
