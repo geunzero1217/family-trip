@@ -6,10 +6,10 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 const mock = { pin: '', srv: 0, items: {}, files: {} };
 function api(req) {
-  if (req.action === 'setPin') { if (mock.pin) return { ok: false, error: '이미 비밀번호가 정해져 있음' }; mock.pin = String(req.newPin); return { ok: true }; }
-  if (!mock.pin) return { ok: false, code: 'nopin', error: '비밀번호 미설정' };
-  if (String(req.pin || '') !== mock.pin) return { ok: false, code: 'pin', error: '비밀번호가 다름' };
-  if (req.action === 'ping') return { ok: true };
+  // 가족 링크 열쇠 흉내 : http://localhost:8090/?server=1#k=localtestkey0000
+  const KEY = 'localtestkey0000';
+  if (String(req.pin || '') !== KEY && String(req.pin || '') !== '1234') return { ok: false, code: 'pin', error: '가족 링크가 아님' };
+  if (req.action === 'ping') return { ok: true, key: KEY };
   if (req.action === 'pull') {
     const since = Number(req.since) || 0; let max = since; const items = [];
     Object.values(mock.items).forEach(r => { if (r.srv > since) { items.push(JSON.parse(r.json)); max = Math.max(max, r.srv); } });

@@ -3,3 +3,4 @@ node_modules/
 server/.clasp.json
 *.backup.json
 trip-backup-*.json
+server/key.gs

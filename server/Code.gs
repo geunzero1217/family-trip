@@ -1,6 +1,6 @@
 /* 가족여행 공유 서버 (구글 시트에 연결된 Apps Script)
    시트 탭 : items (일정, 비용, 예약 등), files (사진을 잘라서 저장)
-   스크립트 속성 PIN : 가족 비밀번호 (처음 접속한 사람이 정함) */
+   접근 : 가족 링크 끝의 #k=열쇠 (key.gs의 FAMILY_KEY, 공개 저장소에는 없음) */
 
 const CHUNK = 45000;
 
@@ -9,22 +9,12 @@ function doGet() { return out({ ok: true, message: '여행 서버 동작 중' })
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
-  const props = PropertiesService.getScriptProperties();
-  const pin = props.getProperty('PIN');
+  /* 가족 링크 열쇠(FAMILY_KEY, key.gs) 또는 예전 숫자 비밀번호(PIN) */
+  const pin = PropertiesService.getScriptProperties().getProperty('PIN');
+  const given = String(req.pin || '');
+  if (!(given && (given === FAMILY_KEY || (pin && given === pin)))) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
 
-  if (req.action === 'setPin') {
-    const lock = LockService.getScriptLock(); lock.waitLock(20000);
-    try {
-      if (props.getProperty('PIN')) return out({ ok: false, error: '이미 비밀번호가 정해져 있음' });
-      if (!/^\d{4,8}$/.test(String(req.newPin || ''))) return out({ ok: false, error: '숫자 4~8자리' });
-      props.setProperty('PIN', String(req.newPin));
-      return out({ ok: true });
-    } finally { lock.releaseLock(); }
-  }
-  if (!pin) return out({ ok: false, code: 'nopin', error: '비밀번호 미설정' });
-  if (String(req.pin || '') !== pin) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '비밀번호가 다름' }); }
-
-  if (req.action === 'ping') return out({ ok: true });
+  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY });
   if (req.action === 'file') return out(getFile(String(req.id || '')));
 
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
@@ -116,5 +106,5 @@ function getFile(id) {
 
 /* 편집기에서 한 번 실행 : 권한 허용 + 시트 탭 만들기 */
 function setup() { itemsSheet(); filesSheet(); Logger.log('준비 완료'); }
-/* 가족 비밀번호를 잊었을 때 편집기에서 실행 → 다음 접속한 사람이 새로 정함 */
-function resetPin() { PropertiesService.getScriptProperties().deleteProperty('PIN'); Logger.log('비밀번호 초기화'); }
+/* 예전 숫자 비밀번호 지우기 (모든 기기가 열쇠로 바뀐 뒤) */
+function resetPin() { PropertiesService.getScriptProperties().deleteProperty('PIN'); Logger.log('숫자 비밀번호 삭제'); }

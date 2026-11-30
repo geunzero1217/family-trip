@@ -7,8 +7,8 @@
   };
   const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const forceServer = /[?&]server=1/.test(location.search);
-  // localhost에서 ?server=1 : config 주소가 없으면 dev-server.js의 가짜 서버(/api) 사용
-  const SERVER = isLocalHost ? (forceServer ? (window.CONFIG.API_URL || '/api') : '') : (window.CONFIG.API_URL || '');
+  // localhost에서 ?server=1 : 실제 서버 말고 dev-server.js의 가짜 서버(/api) 사용
+  const SERVER = isLocalHost ? (forceServer ? '/api' : '') : (window.CONFIG.API_URL || '');
 
   function uid(p) { return (p || 'x') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 

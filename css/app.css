@@ -315,6 +315,44 @@ h1, h2, h3, p { margin: 0; }
 .set-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .set-info .muted { font-size: .8rem; color: var(--sub); word-break: keep-all; }
 
+/* 지도 */
+.mapbox { width: 100%; height: 190px; border-radius: 16px; overflow: hidden; background: #E8EEF3; position: relative; }
+.mapbox.tall { height: 240px; }
+.mapbox.card-map { height: 150px; margin-top: 12px; }
+.mapbox iframe { width: 100%; height: 100%; border: 0; display: block; }
+.empty-map { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--sub); font-size: .86rem; }
+.map-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.map-tools .btn-ghost { flex: 1; justify-content: center; }
+details.more { background: var(--bg); border-radius: 14px; padding: 12px 14px; }
+details.more summary { font-size: .9rem; font-weight: 700; color: var(--sub); cursor: pointer; list-style: none; }
+details.more summary::after { content: ' +'; }
+details.more[open] summary::after { content: ' -'; }
+details.more[open] { display: flex; flex-direction: column; gap: 8px; }
+details.more .money-in input { background: #fff; }
+.daymap { background: #fff; border-radius: 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0, 0, 0, .04); overflow: hidden; }
+.daymap summary { display: flex; align-items: center; gap: 8px; padding: 13px 16px; cursor: pointer; list-style: none; color: var(--pri); }
+.daymap summary::-webkit-details-marker, details.more summary::-webkit-details-marker { display: none; }
+.daymap summary b { color: var(--text); font-weight: 800; }
+.daymap summary span { margin-left: auto; font-size: .82rem; color: var(--sub); font-weight: 700; }
+.daymap[open] summary span::after { content: ' 접기'; }
+.daymap:not([open]) summary span::after { content: ' 펼치기'; }
+.daymap .mapbox { border-radius: 0; }
+.daymap-pick { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; scrollbar-width: none; }
+.daymap-pick button { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .82rem; font-weight: 700; padding: 6px 11px 6px 6px; border-radius: 99px; background: var(--bg); color: var(--sub); }
+.daymap-pick button i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: #CDD3DA; color: #fff; display: grid; place-items: center; font-size: .72rem; }
+.daymap-pick button.on { background: var(--pri-soft); color: var(--pri); }
+.daymap-pick button.on i { background: var(--pri); }
+.btn-soft.route { display: flex; margin: 10px 12px 12px; }
+.tl-cost { display: inline-block; margin-top: 6px; font-size: .74rem; font-weight: 700; }
+.pd { display: flex; flex-direction: column; gap: 14px; }
+.pd-h { display: flex; align-items: center; gap: 12px; }
+.pd-h small { display: block; font-size: .8rem; color: var(--sub); font-weight: 700; }
+.pd-h b { font-size: 1.25rem; font-weight: 800; }
+.pd-memo { white-space: pre-wrap; color: #4E5968; background: var(--bg); border-radius: 14px; padding: 12px 14px; }
+.pd-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pd-cost { font-size: .84rem; color: var(--sub); }
+.btn-del.soft { background: #FFF0F0; color: #E03E3E; }
+
 /* 사진 보기 */
 .viewer .sheet { height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
 .viewer .sheet-body { flex: 1; display: flex; padding-left: 12px; padding-right: 12px; }
