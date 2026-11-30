@@ -55,7 +55,33 @@
   function ddayText() { const n = todayDayNo(); if (n < 1) return 'D-' + (1 - n); if (n <= days()) return '여행 ' + n + '일차'; return '다녀온 여행'; }
   function defaultDay() { const n = todayDayNo(); return n >= 1 && n <= days() ? n : 1; }
   const num = v => { const n = Number(String(v == null ? '' : v).replace(/[^\d.]/g, '')); return isFinite(n) ? n : 0; };
-  const toKRW = (a, cur) => cur === 'JPY' ? a * (Number(trip().rate) || 0) : a;
+  /* 환율 : 날짜마다 하나(rate-YYYY-MM-DD). 하루 한 번 자동으로 불러오고 그날은 고정
+     그 날짜 환율이 없으면 가장 가까운 이전 날짜 → 없으면 가장 최근 → 없으면 trip.rate */
+  const todayStr = () => ymd(new Date());
+  const rates = () => S.list('rate').sort((a, b) => a.date.localeCompare(b.date));
+  function rateOn(ds) {
+    const all = rates(); let best = null;
+    all.forEach(x => { if (x.date <= ds) best = x; });
+    if (!best && all.length) best = all[all.length - 1];
+    return best ? Number(best.rate) : (Number(trip().rate) || 9.5);
+  }
+  const expDate = e => (e.day > 0 ? ymd(dayDate(e.day)) : ymd(new Date(e.createdAt || e.updatedAt || Date.now())));
+  const toKRW = (a, cur, ds) => cur === 'JPY' ? a * rateOn(ds || todayStr()) : a;
+  const per100 = r => Math.round(Number(r) * 100).toLocaleString('ko-KR') + '원';
+  const exKRW = e =>toKRW(num(e.amount), e.currency, expDate(e));
+  let rateBusy = false;
+  async function ensureTodayRate() {
+    const ds = todayStr();
+    if (rateBusy || S.get('rate-' + ds) || (S.server && !Sync.lastOk)) return;
+    rateBusy = true;
+    let r = null;
+    const get = async u => { const c = new AbortController(); const t = setTimeout(() => c.abort(), 8000); try { return await (await fetch(u, { signal: c.signal })).json(); } finally { clearTimeout(t); } };
+    try { const j = await get('https://open.er-api.com/v6/latest/JPY'); r = j && j.rates && j.rates.KRW; } catch (e) { /* 다음 */ }
+    if (!r) { try { const j = await get('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/jpy.json'); r = j && j.jpy && j.jpy.krw; } catch (e) { /* 다음 */ } }
+    rateBusy = false;
+    if (!(r > 3 && r < 30) || S.get('rate-' + ds)) return;
+    S.put({ id: 'rate-' + ds, type: 'rate', date: ds, rate: Math.round(r * 10000) / 10000, src: 'auto' });
+  }
   const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
   const yen = n => '¥' + Math.round(n).toLocaleString('ko-KR');
   const money = (a, cur) => cur === 'JPY' ? yen(a) : won(a);
@@ -230,7 +256,7 @@
     const bks = S.list('booking');
     const todays = bks.filter(b => b.kind !== 'hotel' && b.date === ds).sort((a, b) => (a.dep || a.time || '').localeCompare(b.dep || b.time || ''));
     const stays = bks.filter(b => b.kind === 'hotel' && b.checkin && b.checkout && b.checkin <= ds && ds < b.checkout);
-    const spent = S.list('expense').filter(e => e.day === d).reduce((s, e) => s + toKRW(num(e.amount), e.currency), 0);
+    const spent = S.list('expense').filter(e => e.day === d).reduce((s, e) => s + exKRW(e), 0);
     let h = `<section class="day-head"><div><h2>${d}일차</h2><span>${mdw(dt)}${spent ? `, 지출 ${won(spent)}` : ''}</span></div>
       ${list.length > 1 ? `<button class="mini-btn ${ui.reorder ? 'on' : ''}" data-act="reorder">${ui.reorder ? '순서 편집 끝' : '순서 편집'}</button>` : ''}</section>`;
     if (todays.length) h += `<div class="today-bk">${todays.map(b => miniBooking(b)).join('')}</div>`;
@@ -436,20 +462,22 @@
   /* ---------- 비용 ---------- */
   function viewMoney() {
     const ex = S.list('expense'), t = trip(), ppl = people();
-    const total = ex.reduce((s, e) => s + toKRW(num(e.amount), e.currency), 0);
+    const total = ex.reduce((s, e) => s + exKRW(e), 0);
     const jpy = ex.filter(e => e.currency === 'JPY').reduce((s, e) => s + num(e.amount), 0);
-    const byCat = ECATS.map(c => ({ c, v: ex.filter(e => (e.cat || 'etc') === c.id).reduce((s, e) => s + toKRW(num(e.amount), e.currency), 0) })).filter(x => x.v > 0);
+    const byCat = ECATS.map(c => ({ c, v: ex.filter(e => (e.cat || 'etc') === c.id).reduce((s, e) => s + exKRW(e), 0) })).filter(x => x.v > 0);
     const share = ppl.length ? total / ppl.length : 0;
     let h = `<section class="card sum">
       <small>총 지출</small><h2>${won(total)}</h2>
       <p>${jpy ? '엔화 ' + yen(jpy) + ' 포함, ' : ''}1인당 ${won(share)}</p>
       ${total ? `<div class="sbar">${byCat.map(x => `<i style="width:${(x.v / total * 100).toFixed(2)}%;background:${x.c.color}"></i>`).join('')}</div>
       <ul class="legend">${byCat.map(x => `<li><i style="background:${x.c.color}"></i>${x.c.name}<b>${won(x.v)}</b></li>`).join('')}</ul>` : ''}
-      <button class="rate" data-act="rate">환율 100엔 = ${Math.round((Number(t.rate) || 0) * 100).toLocaleString('ko-KR')}원 ${I.u('edit')}</button>
+      <button class="rate" data-act="rate">오늘 환율 100엔 = ${per100(rateOn(todayStr()))} ${S.get('rate-' + todayStr()) ? (S.get('rate-' + todayStr()).src === 'manual' ? '(직접 입력)' : '(자동)') : '(불러오는 중)'} ${I.u('edit')}</button>
+      ${rates().length > 1 ? `<div class="rate-days">${rates().slice(-6).reverse().map(x => `<span>${short(parseD(x.date))} <b>${per100(x.rate)}</b></span>`).join('')}</div>` : ''}
+      <p class="hint rate-note">지출은 쓴 날의 환율로 원화 계산. 환율은 하루 한 번 자동으로 불러오고 그날은 고정</p>
     </section>`;
     if (total) {
       h += `<section class="card"><h3 class="card-t">낸 사람별</h3>${ppl.map(p => {
-        const paid = ex.filter(e => e.payer === p.id).reduce((s, e) => s + toKRW(num(e.amount), e.currency), 0);
+        const paid = ex.filter(e => e.payer === p.id).reduce((s, e) => s + exKRW(e), 0);
         const diff = paid - share;
         return `<div class="who-row">${I.face(p.face)}<b>${esc(p.name)}</b><span>${won(paid)}</span><em class="${diff >= 0 ? 'plus' : 'minus'}">${Math.abs(diff) < 1 ? '정산 끝' : (diff > 0 ? '받을 돈 ' : '낼 돈 ') + won(Math.abs(diff))}</em></div>`;
       }).join('')}</section>`;
@@ -459,9 +487,9 @@
     groups.forEach(d => {
       const items = ex.filter(e => (e.day || 0) === d).sort((a, b) => (a.createdAt || a.updatedAt) - (b.createdAt || b.updatedAt));
       if (!items.length) return;
-      const sum = items.reduce((s, e) => s + toKRW(num(e.amount), e.currency), 0);
+      const sum = items.reduce((s, e) => s + exKRW(e), 0);
       list += `<div class="ex-day"><b>${d ? d + '일차 ' + mdw(dayDate(d)) : '여행 전'}</b><span>${won(sum)}</span></div>`;
-      list += items.map(e => { const c = ecatOf(e.cat); return `<div class="ex" data-act="editExpense" data-id="${e.id}"><div class="cat-ic" style="background:${c.color}22">${I.c(c.icon)}</div><div class="ex-b"><b>${esc(e.title || c.name)}</b><small>${esc(pname(e.payer) || '')}${e.placeId ? ', 일정 연결' : ''}${e.memo ? ', ' + esc(e.memo) : ''}</small></div><div class="ex-a"><b>${money(num(e.amount), e.currency)}</b>${e.currency === 'JPY' ? `<small>${won(toKRW(num(e.amount), 'JPY'))}</small>` : ''}</div></div>`; }).join('');
+      list += items.map(e => { const c = ecatOf(e.cat); return `<div class="ex" data-act="editExpense" data-id="${e.id}"><div class="cat-ic" style="background:${c.color}22">${I.c(c.icon)}</div><div class="ex-b"><b>${esc(e.title || c.name)}</b><small>${esc(pname(e.payer) || '')}${e.placeId ? ', 일정 연결' : ''}${e.memo ? ', ' + esc(e.memo) : ''}</small></div><div class="ex-a"><b>${money(num(e.amount), e.currency)}</b>${e.currency === 'JPY' ? `<small>${won(exKRW(e))}</small>` : ''}</div></div>`; }).join('');
     });
     h += `<h3 class="sec">${I.c('coin', 'ic s')}지출 내역</h3>` + (list ? `<div class="card list">${list}</div>` : empty('coin', '지출 기록 없음', '+ 버튼으로 추가. 일정에 넣은 비용도 여기 모임'));
     return h;
@@ -483,7 +511,7 @@
     openSheet({
       title: old ? '지출 수정' : '지출 추가', body, mount(w) {
         const f = $('form', w);
-        const conv = () => { const v = formVals(f); const a = num(v.amount); $('#conv', w).textContent = a && v.currency === 'JPY' ? '약 ' + won(toKRW(a, 'JPY')) : ''; };
+        const conv = () => { const v = formVals(f); const a = num(v.amount); $('#conv', w).textContent = a && v.currency === 'JPY' ? '약 ' + won(toKRW(a, 'JPY', expDate({ day: Number(v.day) || 0, createdAt: e0.createdAt }))) : ''; };
         f.addEventListener('input', conv); f.addEventListener('change', conv); conv();
         f.onsubmit = ev => {
           ev.preventDefault();
@@ -497,9 +525,9 @@
     });
   }
   function editRate() {
-    const t = trip();
-    const body = `<form class="form"><div class="fld"><span>100엔에 몇 원</span><div class="money-in big"><input name="r" inputmode="decimal" value="${Math.round((Number(t.rate) || 0) * 100)}" autofocus autocomplete="off"><em class="unit">원</em></div><small class="hint">환전한 환율이나 카드 환율 넣기</small></div><div class="form-foot"><button class="btn-pri">저장</button></div></form>`;
-    openSheet({ title: '환율', body, mount(w) { $('form', w).onsubmit = e => { e.preventDefault(); const r = num(formVals(e.target).r); if (r > 0) { S.put(Object.assign({}, t, { rate: r / 100 })); } closeSheet(); }; } });
+    const ds = todayStr();
+    const body = `<form class="form"><div class="fld"><span>오늘(${mdw(new Date())}) 100엔에 몇 원</span><div class="money-in big"><input name="r" inputmode="decimal" value="${Math.round(rateOn(ds) * 100)}" autofocus autocomplete="off"><em class="unit">원</em></div><small class="hint">자동으로 불러온 환율 대신 환전한 환율이나 카드 환율을 쓰고 싶을 때만 고치기. 오늘 쓴 지출에 적용</small></div><div class="form-foot"><button class="btn-pri">저장</button></div></form>`;
+    openSheet({ title: '오늘 환율', body, mount(w) { $('form', w).onsubmit = e => { e.preventDefault(); const r = num(formVals(e.target).r); if (r > 0) { S.put({ id: 'rate-' + ds, type: 'rate', date: ds, rate: r / 100, src: 'manual' }); } closeSheet(); }; } });
   }
 
   /* ---------- 여행자 ---------- */
@@ -817,12 +845,12 @@
 
   /* ---------- 시작 ---------- */
   async function boot() {
-    if (!S.server) { if (!S.get('trip')) seed(); render(); }
+    if (!S.server) { if (!S.get('trip')) seed(); render(); ensureTodayRate(); }
     else {
       render();
-      if (S.pin) { await Sync.run(); if (!S.get('trip') && Sync.lastOk) seed(); render(); }
-      setInterval(() => { if (document.visibilityState === 'visible') Sync.run(); }, 20000);
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.run(); });
+      if (S.pin) { await Sync.run(); if (!S.get('trip') && Sync.lastOk) seed(); render(); ensureTodayRate(); }
+      setInterval(() => { if (document.visibilityState === 'visible') Sync.run().then(ensureTodayRate); }, 20000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.run().then(ensureTodayRate); });
       window.addEventListener('online', () => Sync.run());
     }
     if ('serviceWorker' in navigator && !S.isLocalHost) navigator.serviceWorker.register('sw.js').catch(() => { });
