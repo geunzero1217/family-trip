@@ -392,3 +392,50 @@ details.more .money-in input { background: #fff; }
 .picked span { display: flex; flex-direction: column; }
 .picked b { color: var(--text); font-weight: 700; }
 .pd-addr { margin: 8px 2px 0; font-size: .84rem; color: var(--sub); }
+
+/* 일정 카드 : 밀어서 삭제, 꾹 눌러 이동 */
+.tl-swipe { flex: 1; min-width: 0; position: relative; margin-bottom: 10px; }
+.tl-swipe .tl-card { margin-bottom: 0; position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tl-del { position: absolute; right: 0; top: 0; bottom: 0; width: 96px; border-radius: 18px; background: #F04452; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding-left: 14px; font-size: .78rem; font-weight: 800; }
+.tl-del .ui { width: 1.2rem; height: 1.2rem; }
+.tl.open .tl-card { transform: translateX(-84px); }
+.tl.dragging { z-index: 3; }
+.tl.dragging .tl-card { transform: scale(1.03); box-shadow: 0 10px 28px rgba(0, 0, 0, .16); }
+.tl-hint { text-align: center; margin: 2px 0 10px; }
+.toast button { margin-left: 12px; color: #7CC4FF; font-weight: 800; }
+
+/* 상단 줄이기 */
+.hero { padding: calc(10px + var(--safe-t)) 18px 14px; border-radius: 0 0 22px 22px; margin-bottom: 12px; }
+.hero::after { width: 160px; height: 160px; right: -50px; bottom: -70px; }
+.hero-art { display: none; }
+.dday { margin-top: 8px; font-size: .74rem; padding: 3px 9px; }
+.hero h1 { font-size: 1.3rem; margin-top: 4px; max-width: 70%; }
+.hero p { font-size: .84rem; margin-top: 2px; }
+.hero-people { position: absolute; right: 18px; bottom: 14px; margin: 0; padding: 3px 10px 3px 5px; }
+.hero-people .face { width: 1.6rem; height: 1.6rem; margin-right: -6px; }
+.hero-people span { margin-left: 10px; font-size: .78rem; }
+
+/* 예약 카드 줄이기 */
+.pass-top { padding: 8px 14px; font-size: .8rem; }
+.pass-top b { font-size: .92rem; }
+.pass-route { padding: 10px 14px 2px; }
+.ap big { font-size: 1.45rem; }
+.ap small { font-size: .76rem; margin-top: 2px; }
+.ap strong { font-size: 1rem; margin-top: 3px; }
+.pass-mid { margin-top: -20px; }
+.pass-mid .ic { width: 1.8rem; height: 1.8rem; }
+.pass { padding-bottom: 10px; }
+.pass-bot { margin: 8px 14px 0; padding-top: 8px; font-size: .82rem; }
+.pass .card-memo, .pass .thumbs { margin-left: 14px; margin-right: 14px; }
+.bk.card { padding: 14px; }
+.bk-head .ic { width: 2.1rem; height: 2.1rem; }
+.bk-head b { font-size: 1rem; }
+.bk-head p { font-size: .8rem; }
+.bk-grid { margin-top: 10px; gap: 6px; }
+.bk-grid div { padding: 7px 9px; }
+.bk-line { margin-top: 8px; font-size: .82rem; }
+.mapbox.card-map { height: 120px; margin-top: 10px; }
+.tl-del { opacity: 0; transition: opacity .15s; }
+.tl.open .tl-del, .tl.swiping .tl-del, .tl.dragging .tl-del { opacity: 1; }
+.tl.dragging .tl-del { opacity: 0; }
+.pass .card-memo, .bk .card-memo { font-size: .76rem; margin-top: 6px; line-height: 1.4; }

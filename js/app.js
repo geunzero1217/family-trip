@@ -180,10 +180,11 @@
   const payerOpts = () => people().map(p => ({ val: p.id, label: p.name, icon: p.face, face: true }));
   function formVals(f) { const o = {}; new FormData(f).forEach((v, k) => { o[k] = typeof v === 'string' ? v.trim() : v; }); return o; }
   function editedBy(it) { return it && it.updatedAt ? `<p class="edited">마지막 수정 : ${esc(pname(it.by) || '누군가')}, ${ago(it.updatedAt)}</p>` : ''; }
-  function toast(msg) {
+  function toast(msg, btn, fn) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+    if (btn) { const b = document.createElement('button'); b.textContent = btn; b.onclick = () => { fn(); t.remove(); }; t.appendChild(b); }
     document.body.appendChild(t); requestAnimationFrame(() => t.classList.add('show'));
-    setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 1800);
+    setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, btn ? 5000 : 1800);
   }
   function empty(icon, title, sub, btn) {
     return `<div class="empty">${I.c(icon, 'ic big')}<b>${title}</b>${sub ? `<p>${sub}</p>` : ''}${btn || ''}</div>`;
@@ -278,8 +279,9 @@
       ? `<div class="ord"><button data-act="move" data-dir="-1" data-id="${p.id}" aria-label="위로">${I.u('up')}</button><button data-act="move" data-dir="1" data-id="${p.id}" aria-label="아래로">${I.u('down')}</button></div>`
       : opts.wish ? `<button class="mini-btn" data-act="assign" data-id="${p.id}">일정에 넣기</button>`
         : `<a class="map-btn" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')}<span>지도</span></a>`;
-    return `<li class="tl ${opts.wish ? 'wish' : ''}">
+    return `<li class="tl ${opts.wish ? 'wish' : ''}" data-id="${p.id}" data-star="0">
       ${opts.wish ? '' : `<div class="tl-rail"><span class="tl-num">${i + 1}</span></div>`}
+      <div class="tl-swipe"><button class="tl-del" data-act="delPlace" data-id="${p.id}">${I.u('trash')}<span>삭제</span></button>
       <div class="tl-card" data-act="showPlace" data-id="${p.id}">
         <div class="cat-ic" style="background:${c.bg}">${I.c(c.icon)}</div>
         <div class="tl-body">
@@ -289,7 +291,7 @@
           ${cost ? `<span class="tl-cost">${esc(cost)}</span>` : ''}
         </div>
         ${right}
-      </div></li>`;
+      </div></div></li>`;
   }
   function viewDay(d, places) {
     const dt = dayDate(d), ds = ymd(dt);
@@ -299,10 +301,11 @@
     const stays = bks.filter(b => b.kind === 'hotel' && b.checkin && b.checkout && b.checkin <= ds && ds < b.checkout);
     const spent = S.list('expense').filter(e => e.day === d).reduce((s, e) => s + exKRW(e), 0);
     let h = `<section class="day-head"><div><h2>${d}일차</h2><span>${mdw(dt)}${spent ? `, 지출 ${won(spent)}` : ''}</span></div>
-      ${list.length > 1 ? `<button class="mini-btn ${ui.reorder ? 'on' : ''}" data-act="reorder">${ui.reorder ? '순서 편집 끝' : '순서 편집'}</button>` : ''}</section>`;
+      </section>`;
     if (todays.length) h += `<div class="today-bk">${todays.map(b => miniBooking(b)).join('')}</div>`;
     if (list.length) {
-      h += `<ol class="timeline">${list.map((p, i) => placeCard(p, i, { reorder: ui.reorder })).join('')}</ol>`;
+      h += `<ol class="timeline" data-sortable>${list.map((p, i) => placeCard(p, i, {})).join('')}</ol>
+        <p class="hint-line tl-hint">꾹 눌러 끌면 순서 변경, 왼쪽으로 밀면 삭제</p>`;
       if (list.length > 1) h += `<a class="btn-soft route" href="${esc(routeUrl(list))}" target="_blank" rel="noopener">${I.u('map')} ${d}일차 순서대로 길찾기 (구글 지도)</a>`;
     }
     else h += empty('calendar', '아직 일정 없음', '아래 + 버튼으로 장소 추가 또는 가고 싶은 곳에서 골라 넣기', `<button class="btn-soft" data-act="day" data-day="0">가고 싶은 곳 보기</button>`);
@@ -318,7 +321,7 @@
     const list = places.filter(p => p.day === 0).sort(byOrder);
     let h = `<section class="day-head"><div><h2>가고 싶은 곳</h2><span>모아 두고 날짜 정해지면 일정에 넣기</span></div></section>`;
     if (!list.length) return h + empty('pin', '모아 둔 장소 없음', '+ 버튼으로 추가');
-    return h + `<ol class="timeline wishlist">${list.map((p, i) => placeCard(p, i, { wish: true })).join('')}</ol>
+    return h + `<ol class="timeline wishlist" data-sortable>${list.map((p, i) => placeCard(p, i, { wish: true })).join('')}</ol>
       <button class="add-row" data-act="addPlace">${I.u('plus')}<span>가고 싶은 곳 추가</span></button>`;
   }
   function orderFor(day, time, exceptId) {
@@ -628,9 +631,9 @@
     const place = e0.placeId ? S.get(e0.placeId) : null;
     const body = `<form class="form">
       ${place ? `<p class="linked">${I.u('map')} 일정 "${esc(place.title)}"의 비용</p>` : ''}
+      <div class="fld"><span>분류</span>${chips('cat', ECATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), e0.cat, 'cats')}</div>
       <div class="fld"><span>금액</span><div class="money-in big"><input name="amount" inputmode="decimal" placeholder="0" value="${esc(e0.amount)}" required autocomplete="off" ${old ? '' : 'autofocus'}>${chips('currency', [{ val: 'JPY', label: '엔' }, { val: 'KRW', label: '원' }], e0.currency, 'seg')}</div><small class="hint" id="conv"></small></div>
       <label class="fld"><span>내용</span><input name="title" value="${esc(e0.title)}" placeholder="예 : 점심 라멘" autocomplete="off"></label>
-      <div class="fld"><span>분류</span>${chips('cat', ECATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), e0.cat, 'cats')}</div>
       <div class="fld"><span>날짜</span>${chips('day', dayOpts('여행 전'), e0.day || 0)}</div>
       <div class="fld"><span>낸 사람</span>${chips('payer', payerOpts(), e0.payer, 'faces')}</div>
       <label class="fld"><span>메모</span><input name="memo" value="${esc(e0.memo || '')}" placeholder="카드, 현금 등" autocomplete="off"></label>
@@ -918,6 +921,18 @@
     addDoc(el) { addDoc(el.dataset.id); },
     view(el) { openViewer(el.dataset.owner, Number(el.dataset.i)); },
     toggle(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { done: !c.done })); },
+    delPlace(el) {
+      const p = S.get(el.dataset.id); if (!p) return;
+      const ex = S.list('expense').find(e => e.placeId === p.id);
+      const arr = [Object.assign({}, p, { deleted: true })];
+      if (ex) arr.push(Object.assign({}, ex, { deleted: true }));
+      S.putMany(arr);
+      toast(`"${p.title}" 삭제`, '되돌리기', () => {
+        const back = [Object.assign({}, p, { deleted: false })];
+        if (ex) back.push(Object.assign({}, ex, { deleted: false }));
+        S.putMany(back);
+      });
+    },
     star(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { star: !c.star })); },
     editCheck(el) { editCheck(el.dataset.id); },
     editNote(el) { editNote(el.dataset.id); },
@@ -932,19 +947,41 @@
   };
   /* 꾹 눌러서 순서 바꾸기 (준비물) : 0.4초 누르면 잡힘, 같은 묶음(별표, 일반) 안에서만 이동 */
   let drag = null, noClick = false;
+  const closeSwipes = keep => $$('.tl.open').forEach(x => { if (x !== keep) x.classList.remove('open'); });
   document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.tl.open')) closeSwipes();
     const li = e.target.closest('[data-sortable] > li');
-    if (!li || e.button > 0) return;
+    if (!li || e.button > 0 || e.target.closest('.tl-del, a')) return;
     const y0 = e.clientY, x0 = e.clientX;
+    const card = $('.tl-card', li);
     const off = () => { clearTimeout(t); document.removeEventListener('pointermove', early); document.removeEventListener('pointerup', off); document.removeEventListener('pointercancel', off); };
-    const early = ev => { if (Math.abs(ev.clientY - y0) > 8 || Math.abs(ev.clientX - x0) > 8) off(); };
+    const early = ev => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (card && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) { off(); swipe(li, card, x0, ev.pointerId); return; }
+      if (Math.abs(dy) > 8 || Math.abs(dx) > 8) off();
+    };
     const t = setTimeout(() => { off(); startDrag(li); }, 400);
     document.addEventListener('pointermove', early);
     document.addEventListener('pointerup', off);
     document.addEventListener('pointercancel', off);
   });
+  /* 일정 카드 왼쪽으로 밀기 → 삭제 버튼 */
+  function swipe(li, card, x0, pid) {
+    const base = li.classList.contains('open') ? -84 : 0;
+    card.style.transition = 'none'; li.classList.add('swiping');
+    const mv = ev => { if (ev.pointerId !== pid) return; const dx = Math.min(0, Math.max(-110, base + ev.clientX - x0)); card.style.transform = `translateX(${dx}px)`; };
+    const up = ev => {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      const dx = base + (ev.clientX || x0) - x0;
+      card.style.transition = ''; card.style.transform = ''; li.classList.remove('swiping');
+      closeSwipes(li); li.classList.toggle('open', dx < -42);
+      noClick = true; setTimeout(() => { noClick = false; }, 350);
+    };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  }
   function startDrag(li) {
-    drag = { li, ul: li.parentElement };
+    closeSwipes();
+    drag = { li, ul: li.parentElement, moved: false };
     li.classList.add('dragging'); document.body.classList.add('no-select');
     if (navigator.vibrate) navigator.vibrate(15);
     document.addEventListener('pointermove', moveDrag);
@@ -958,14 +995,15 @@
     for (const s of sibs) {
       const r = s.getBoundingClientRect(), mid = r.top + r.height / 2;
       const above = li.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_PRECEDING;
-      if (above && e.clientY < mid) { ul.insertBefore(li, s); break; }
-      if (!above && e.clientY > mid) s.after(li);
+      if (above && e.clientY < mid) { ul.insertBefore(li, s); drag.moved = true; break; }
+      if (!above && e.clientY > mid) { s.after(li); drag.moved = true; }
     }
   }
   function endDrag() {
     if (!drag) return;
-    const { li, ul } = drag; drag = null;
+    const { li, ul, moved } = drag; drag = null;
     li.classList.remove('dragging'); document.body.classList.remove('no-select');
+    if (!moved && $('.tl-del', li)) li.classList.add('open'); // 꾹 누르고 그대로 떼면 삭제 버튼
     document.removeEventListener('pointermove', moveDrag);
     document.removeEventListener('pointerup', endDrag);
     document.removeEventListener('pointercancel', endDrag);
@@ -976,7 +1014,11 @@
   }
   document.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
   document.addEventListener('contextmenu', e => { if (e.target.closest('[data-sortable]')) e.preventDefault(); });
-  document.addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('click', e => {
+    if (noClick) { e.stopPropagation(); e.preventDefault(); return; }
+    const openCard = e.target.closest('.tl.open .tl-card'); // 삭제 버튼 열린 카드 누르면 닫기만
+    if (openCard) { e.stopPropagation(); e.preventDefault(); closeSwipes(); }
+  }, true);
   document.addEventListener('click', e => {
     if (e.target.closest('a[href]')) return;
     const el = e.target.closest('[data-act]');

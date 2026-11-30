@@ -11,6 +11,13 @@
     key() { return window.LS ? LS.get('kmj.mapsKey', '') : ''; },
     setKey(k) { if (k !== this.key()) { LS.set('kmj.mapsKey', k || ''); failed = false; } },
     ok() { return !!this.key() && !failed; },
+    /* 기기별 하루 사용 횟수 제한 : 넘으면 false */
+    spend(kind, max) {
+      const d = new Date().toISOString().slice(0, 10), k = 'kmj.gm.' + kind;
+      const c = LS.get(k, { d, n: 0 }); if (c.d !== d) { c.d = d; c.n = 0; }
+      if (c.n >= max) return false;
+      c.n++; LS.set(k, c); return true;
+    },
     load() {
       if (!this.ok()) return Promise.reject(new Error('지도 키 없음'));
       if (loading) return loading;
@@ -49,7 +56,8 @@
     /* 이름 일부 → 후보 목록 (구마모토 주변 우선) */
     token: null,
     async suggest(input) {
-      if (!input.trim()) return [];
+      if (input.trim().length < 2) return [];
+      if (!this.spend('ac', 300)) return []; // 기기당 하루 300번까지 (요금 방지)
       await this.load();
       const { AutocompleteSuggestion, AutocompleteSessionToken } = await google.maps.importLibrary('places');
       if (!this.token) this.token = new AutocompleteSessionToken();
@@ -65,6 +73,7 @@
     },
     /* 장소 번호 → 이름, 주소, 좌표, 구글 지도 링크 */
     async details(placeId) {
+      if (!this.spend('pd', 100)) throw new Error('오늘 장소 검색 한도 초과');
       await this.load();
       const { Place } = await google.maps.importLibrary('places');
       const pl = new Place({ id: placeId, requestedLanguage: 'ko' });
