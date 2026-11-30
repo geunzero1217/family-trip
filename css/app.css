@@ -442,3 +442,5 @@ details.more .money-in input { background: #fff; }
 .wish-sec span { margin-left: auto; font-size: .8rem; color: var(--sub); font-weight: 700; }
 .wish-sec:first-of-type { margin-top: 8px; }
 .add-row.slim { padding: 11px; margin-bottom: 6px; font-size: .88rem; }
+.meal-fld[hidden] { display: none; }
+.pick-h { font-size: .88rem; color: var(--sub); font-weight: 700; margin: 0 2px 8px; }

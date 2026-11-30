@@ -177,6 +177,9 @@
     const o = zeroLabel ? [{ val: 0, label: zeroLabel }] : [];
     return o.concat(range(1, days()).map(d => ({ val: d, label: d + '일차 ' + short(dayDate(d)) })));
   }
+  /* 식당 : 아침, 점심, 저녁, 야식 → 시간 */
+  const MEALS = [{ val: '08:00', label: '아침' }, { val: '12:00', label: '점심' }, { val: '18:00', label: '저녁' }, { val: '21:00', label: '야식' }];
+  const mealOf = t => { if (!t) return ''; const h = Number(t.slice(0, 2)); return h < 11 ? '08:00' : h < 15 ? '12:00' : h < 20 ? '18:00' : '21:00'; };
   const payerOpts = () => people().map(p => ({ val: p.id, label: p.name, icon: p.face, face: true }));
   function formVals(f) { const o = {}; new FormData(f).forEach((v, k) => { o[k] = typeof v === 'string' ? v.trim() : v; }); return o; }
   function editedBy(it) { return it && it.updatedAt ? `<p class="edited">마지막 수정 : ${esc(pname(it.by) || '누군가')}, ${ago(it.updatedAt)}</p>` : ''; }
@@ -368,6 +371,7 @@
         <input name="link" value="${esc(p.link)}" placeholder="구글 지도 공유 링크나 주소" autocomplete="off">
         <small class="hint">구글 지도에서 장소 찾기 → 공유 → 링크 복사 → 여기 붙여넣기</small></details></div>
       <div class="fld"><span>날짜</span>${chips('day', dayOpts('가볼만한 곳'), p.day)}</div>
+      <div class="fld meal-fld" ${p.cat === 'food' ? '' : 'hidden'}><span>식사</span>${chips('meal', MEALS, mealOf(p.time), 'meals')}</div>
       <div class="fld"><span>시간</span><div class="row"><input type="time" name="time" value="${esc(p.time)}"><button type="button" class="btn-ghost" data-clear="time">시간 지우기</button></div></div>
       <label class="fld"><span>메모</span><textarea name="memo" rows="3" placeholder="영업시간, 먹을 메뉴, 예약 여부">${esc(p.memo)}</textarea></label>
       <details class="fld more" ${ex ? 'open' : ''}><summary>비용 (선택)</summary>
@@ -388,6 +392,13 @@
           if (!v.title && !v.link) return;
           $('#pmap', w).innerHTML = mapFrame(q);
         };
+        /* 식당이면 식사 고르기 보이기, 고르면 시간 채우기 */
+        w.addEventListener('click', e => {
+          const c = e.target.closest('[data-pick]'); if (!c) return;
+          if (c.dataset.pick === 'cat') $('.meal-fld', w).hidden = c.dataset.val !== 'food';
+          if (c.dataset.pick === 'meal') f.time.value = c.dataset.val;
+        });
+        f.time.addEventListener('input', () => { const m = mealOf(f.time.value); $$('[data-pick="meal"]', w).forEach(b => b.classList.toggle('on', b.dataset.val === m)); });
         /* 구글 지도 키 있으면 : 지도 안에서 고르기 */
         let pm = null, st = null, sq = '';
         const setPick = pl => {
@@ -480,12 +491,21 @@
     const body = `<div class="pick-list">${range(1, days()).map(d => `<button class="pick" data-d="${d}"><b>${d}일차</b><span>${mdw(dayDate(d))}</span>${I.u('right')}</button>`).join('')}</div>`;
     openSheet({
       title: `"${p.title}" 언제 갈지`, body, mount(w) {
-        w.addEventListener('click', e => {
-          const b = e.target.closest('[data-d]'); if (!b) return;
-          const d = Number(b.dataset.d);
+        let day = 0;
+        const save = (d, time) => {
           const exs = S.list('expense').filter(x => x.placeId === id).map(x => Object.assign({}, x, { day: d }));
-          S.putMany([Object.assign({}, p, { day: d, order: orderFor(d, p.time, id) })].concat(exs));
+          S.putMany([Object.assign({}, p, { day: d, time, order: orderFor(d, time, id) })].concat(exs));
           closeSheet(); toast(d + '일차에 추가');
+        };
+        w.addEventListener('click', e => {
+          const m = e.target.closest('[data-meal]');
+          if (m) { save(day, m.dataset.meal); return; }
+          const b = e.target.closest('[data-d]'); if (!b) return;
+          day = Number(b.dataset.d);
+          if (catOf(p.cat).id !== 'food') { save(day, p.time); return; }
+          $('.pick-list', w).innerHTML = `<p class="pick-h">${day}일차 ${mdw(dayDate(day))}, 언제 먹을지</p>` +
+            MEALS.map(x => `<button class="pick" data-meal="${x.val}"><b>${x.label}</b><span>${x.val}</span>${I.u('right')}</button>`).join('') +
+            `<button class="pick" data-meal=""><b>시간 미정</b><span></span>${I.u('right')}</button>`;
         });
       },
     });
