@@ -262,7 +262,7 @@
     if (ui.day == null || ui.day > days()) ui.day = defaultDay();
     const places = S.list('place');
     const chipsHtml = [0].concat(range(1, days())).map(d => {
-      if (d === 0) return `<button class="dchip wish ${ui.day === 0 ? 'on' : ''}" data-act="day" data-day="0"><b>가고 싶은 곳</b><span>${places.filter(p => p.day === 0).length}곳</span></button>`;
+      if (d === 0) return `<button class="dchip wish ${ui.day === 0 ? 'on' : ''}" data-act="day" data-day="0"><b>가볼만한 곳</b><span>${places.filter(p => p.day === 0).length}곳</span></button>`;
       const dt = dayDate(d);
       return `<button class="dchip ${ui.day === d ? 'on' : ''}" data-act="day" data-day="${d}"><b>${d}일차</b><span>${short(dt)} ${WD[dt.getDay()]}</span></button>`;
     }).join('');
@@ -308,7 +308,7 @@
         <p class="hint-line tl-hint">꾹 눌러 끌면 순서 변경, 왼쪽으로 밀면 삭제</p>`;
       if (list.length > 1) h += `<a class="btn-soft route" href="${esc(routeUrl(list))}" target="_blank" rel="noopener">${I.u('map')} ${d}일차 순서대로 길찾기 (구글 지도)</a>`;
     }
-    else h += empty('calendar', '아직 일정 없음', '아래 + 버튼으로 장소 추가 또는 가고 싶은 곳에서 골라 넣기', `<button class="btn-soft" data-act="day" data-day="0">가고 싶은 곳 보기</button>`);
+    else h += empty('calendar', '아직 일정 없음', '아래 + 버튼으로 장소 추가 또는 가볼만한 곳에서 골라 넣기', `<button class="btn-soft" data-act="day" data-day="0">가볼만한 곳 보기</button>`);
     h += `<button class="add-row" data-act="addPlace">${I.u('plus')}<span>${d}일차에 장소 추가</span></button>`;
     stays.forEach(b => { h += `<div class="stay" data-act="editBooking" data-id="${b.id}">${I.c('bed')}<div><small>오늘 밤 숙소</small><b>${esc(b.title || '숙소')}</b>${b.address ? `<p>${esc(b.address)}</p>` : ''}</div>${I.u('right')}</div>`; });
     return h;
@@ -317,12 +317,26 @@
     if (b.kind === 'flight') return `<div class="mini-bk" data-act="editBooking" data-id="${b.id}">${I.c('plane')}<div><b>${esc(b.code)} ${esc(b.fromName)} → ${esc(b.toName)}</b><p>${b.dep ? esc(b.dep) + ' 출발' : '출발 시각 미입력'}${b.arr ? ', ' + esc(b.arr) + ' 도착' : ''}</p></div>${I.u('right')}</div>`;
     return `<div class="mini-bk" data-act="editBooking" data-id="${b.id}">${I.c('ticket')}<div><b>${esc(b.title || '예약')}</b><p>${esc(b.time || '')}${b.confirm ? ' 예약 번호 ' + esc(b.confirm) : ''}</p></div>${I.u('right')}</div>`;
   }
+  /* 가볼만한 곳 : 분류별 목록 (관광지, 식당, 카페, 쇼핑, 기타) */
+  const WISH_SECS = [
+    { cat: 'sight', name: '관광지', icon: 'castle' },
+    { cat: 'food', name: '식당', icon: 'ramen' },
+    { cat: 'cafe', name: '카페', icon: 'coffee' },
+    { cat: 'shop', name: '쇼핑', icon: 'bag' },
+    { cat: 'etc', name: '기타', icon: 'pin' },
+  ];
   function viewWish(places) {
     const list = places.filter(p => p.day === 0).sort(byOrder);
-    let h = `<section class="day-head"><div><h2>가고 싶은 곳</h2><span>모아 두고 날짜 정해지면 일정에 넣기</span></div></section>`;
-    if (!list.length) return h + empty('pin', '모아 둔 장소 없음', '+ 버튼으로 추가');
-    return h + `<ol class="timeline wishlist" data-sortable>${list.map((p, i) => placeCard(p, i, { wish: true })).join('')}</ol>
-      <button class="add-row" data-act="addPlace">${I.u('plus')}<span>가고 싶은 곳 추가</span></button>`;
+    let h = `<section class="day-head"><div><h2>가볼만한 곳</h2><span>분류별로 모아 두고 날짜 정해지면 일정에 넣기</span></div></section>`;
+    WISH_SECS.forEach(sec => {
+      const items = list.filter(p => catOf(p.cat).id === sec.cat);
+      const always = sec.cat === 'sight' || sec.cat === 'food'; // 관광지, 식당은 비어 있어도 틀 보이기
+      if (!items.length && !always) return;
+      h += `<h3 class="sec wish-sec">${I.c(sec.icon, 'ic s')}${sec.name}<span>${items.length}곳</span></h3>`;
+      h += items.length ? `<ol class="timeline wishlist" data-sortable>${items.map((p, i) => placeCard(p, i, { wish: true })).join('')}</ol>` : '';
+      h += `<button class="add-row slim" data-act="addPlace" data-cat="${sec.cat}">${I.u('plus')}<span>${sec.name} 추가</span></button>`;
+    });
+    return h;
   }
   function orderFor(day, time, exceptId) {
     const list = S.list('place').filter(p => p.day === day && p.id !== exceptId).sort(byOrder);
@@ -353,7 +367,7 @@
         <div class="map-tools"><a class="btn-ghost" id="gm-open" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} 구글 지도에서 찾기</a><button type="button" class="btn-ghost" data-paste>${I.u('copy')} 링크 붙여넣기</button></div>
         <input name="link" value="${esc(p.link)}" placeholder="구글 지도 공유 링크나 주소" autocomplete="off">
         <small class="hint">구글 지도에서 장소 찾기 → 공유 → 링크 복사 → 여기 붙여넣기</small></details></div>
-      <div class="fld"><span>날짜</span>${chips('day', dayOpts('가고 싶은 곳'), p.day)}</div>
+      <div class="fld"><span>날짜</span>${chips('day', dayOpts('가볼만한 곳'), p.day)}</div>
       <div class="fld"><span>시간</span><div class="row"><input type="time" name="time" value="${esc(p.time)}"><button type="button" class="btn-ghost" data-clear="time">시간 지우기</button></div></div>
       <label class="fld"><span>메모</span><textarea name="memo" rows="3" placeholder="영업시간, 먹을 메뉴, 예약 여부">${esc(p.memo)}</textarea></label>
       <details class="fld more" ${ex ? 'open' : ''}><summary>비용 (선택)</summary>
@@ -444,7 +458,7 @@
   function showPlace(id) {
     const p = S.get(id); if (!p) return;
     const c = catOf(p.cat), cost = placeCost(p.id);
-    const when = p.day ? `${p.day}일차 ${mdw(dayDate(p.day))}${p.time ? ' ' + p.time : ''}` : '가고 싶은 곳';
+    const when = p.day ? `${p.day}일차 ${mdw(dayDate(p.day))}${p.time ? ' ' + p.time : ''}` : '가볼만한 곳';
     const body = `<div class="pd">
       ${placeFrame(p, 'tall')}
       ${p.addr ? `<p class="pd-addr">${esc(p.addr)}</p>` : ''}
@@ -912,7 +926,7 @@
     assign(el) { assignDay(el.dataset.id); },
     editPlace(el) { if (!ui.reorder) editPlace(el.dataset.id); },
     showPlace(el) { if (!ui.reorder) showPlace(el.dataset.id); },
-    addPlace() { editPlace(null, { day: ui.day == null ? 1 : ui.day }); },
+    addPlace(el) { editPlace(null, Object.assign({ day: ui.day == null ? 1 : ui.day }, el && el.dataset.cat ? { cat: el.dataset.cat } : {})); },
     editBooking(el) { editBooking(el.dataset.id); },
     addBooking() { chooseBooking(); },
     editExpense(el) { editExpense(el.dataset.id); },

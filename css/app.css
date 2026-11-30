@@ -439,3 +439,6 @@ details.more .money-in input { background: #fff; }
 .tl.open .tl-del, .tl.swiping .tl-del, .tl.dragging .tl-del { opacity: 1; }
 .tl.dragging .tl-del { opacity: 0; }
 .pass .card-memo, .bk .card-memo { font-size: .76rem; margin-top: 6px; line-height: 1.4; }
+.wish-sec span { margin-left: auto; font-size: .8rem; color: var(--sub); font-weight: 700; }
+.wish-sec:first-of-type { margin-top: 8px; }
+.add-row.slim { padding: 11px; margin-bottom: 6px; font-size: .88rem; }
