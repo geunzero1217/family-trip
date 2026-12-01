@@ -450,20 +450,50 @@
           Object.assign(p, { title: v.title, cat: v.cat, day, time: v.time, link: v.link, memo: v.memo },
             pick ? { pid: pick.pid, lat: pick.lat, lng: pick.lng, addr: pick.addr } : { pid: '', lat: null, lng: null, addr: '' });
           if (moved) p.order = orderFor(day, v.time, p.id);
+          const twins = sameAs(p);
+          if (!day && twins.some(x => x.day > 0)) { const t = twins.find(x => x.day > 0); toast(`이미 ${t.day}일차 일정에 있음`); return; }
           const arr = [p];
+          if (day) twins.filter(x => !x.day).forEach(x => arr.push(Object.assign({}, x, { deleted: true }))); // 일정에 넣으면 가볼만한 곳에서 빠짐
           const amt = num(v.amount);
           if (amt > 0) arr.push(Object.assign(ex ? Object.assign({}, ex) : { id: uid('e'), type: 'expense' }, { placeId: p.id, title: v.title, amount: amt, currency: v.currency, cat: P2E[v.cat] || 'etc', payer: v.payer, day }));
           else if (ex) arr.push(Object.assign({}, ex, { deleted: true }));
           S.putMany(arr);
-          closeSheet(); toast(old ? '저장 완료' : '추가 완료');
+          closeSheet(); toast(arr.length > 1 && day && arr.some(x => x.type === 'place' && x.deleted) ? '일정에 추가, 가볼만한 곳에서 뺌' : old ? '저장 완료' : '추가 완료');
         };
         const del = $('[data-del]', w);
-        if (del) del.onclick = () => {
-          if (!confirm(`"${p.title}" 삭제?`)) return;
-          const arr = [Object.assign({}, old, { deleted: true })];
-          if (ex) arr.push(Object.assign({}, ex, { deleted: true }));
-          S.putMany(arr); closeSheet(); toast('삭제 완료');
-        };
+        if (del) del.onclick = () => { closeSheet(); setTimeout(() => removePlace(old.id), 150); };
+      },
+    });
+  }
+  /* 같은 장소 찾기 (구글 장소 번호, 없으면 이름) */
+  const normT = t => (t || '').replace(/[\s()（）]/g, '').toLowerCase();
+  function sameAs(p) {
+    return S.list('place').filter(x => x.id !== p.id && ((p.pid && x.pid === p.pid) || (normT(x.title) && normT(x.title) === normT(p.title))));
+  }
+  /* 장소 삭제 : 일정에 있는 관광, 식당 등은 "가볼만한 곳으로 옮기기" 또는 "완전 삭제" 고르기 */
+  function removePlace(id) {
+    const p = S.get(id); if (!p) return;
+    const ex = S.list('expense').find(e => e.placeId === p.id);
+    const undo = (msg, arr) => {
+      S.putMany(arr);
+      toast(msg, '되돌리기', () => S.putMany(arr.map(x => Object.assign({}, S.items[x.id] || x, x.id === p.id ? { deleted: false, day: p.day, time: p.time, order: p.order } : { deleted: false }))));
+    };
+    const hard = () => { const arr = [Object.assign({}, p, { deleted: true })]; if (ex) arr.push(Object.assign({}, ex, { deleted: true })); undo(`"${p.title}" 삭제`, arr); };
+    if (!p.day || catOf(p.cat).id === 'etc') { hard(); return; }
+    openSheet({
+      title: `"${p.title}" 일정에서 빼기`,
+      body: `<div class="pick-list">
+        <button class="pick" data-how="wish"><b>가볼만한 곳으로 옮기기</b><span>정보, 메모 그대로</span>${I.u('right')}</button>
+        <button class="pick danger" data-how="del"><b>완전 삭제</b><span>되돌리기 5초</span>${I.u('trash')}</button></div>`,
+      mount(w) {
+        w.addEventListener('click', e => {
+          const b = e.target.closest('[data-how]'); if (!b) return;
+          closeSheet();
+          if (b.dataset.how === 'del') { hard(); return; }
+          if (sameAs(p).some(x => !x.day)) { undo(`"${p.title}" 가볼만한 곳에 이미 있어 일정에서만 뺌`, [Object.assign({}, p, { deleted: true })]); return; }
+          const last = S.list('place').filter(x => !x.day).reduce((m, x) => Math.max(m, x.order || 0), 0);
+          undo(`"${p.title}" 가볼만한 곳으로 옮김`, [Object.assign({}, p, { day: 0, time: '', order: last + 1 })]);
+        });
       },
     });
   }
@@ -505,6 +535,8 @@
           if (m) { save(day, m.dataset.meal); return; }
           const b = e.target.closest('[data-d]'); if (!b) return;
           day = Number(b.dataset.d);
+          const tw = sameAs(p).find(x => x.day > 0);
+          if (tw && !confirm(`이미 ${tw.day}일차 일정에 있음. 그래도 ${day}일차에 추가?`)) return;
           if (catOf(p.cat).id !== 'food') { save(day, p.time); return; }
           $('.pick-list', w).innerHTML = `<p class="pick-h">${day}일차 ${mdw(dayDate(day))}, 언제 먹을지</p>` +
             MEALS.map(x => `<button class="pick" data-meal="${x.val}"><b>${x.label}</b><span>${x.val}</span>${I.u('right')}</button>`).join('') +
@@ -983,18 +1015,7 @@
       S.put(Object.assign({}, c, { deleted: true }));
       toast(`"${c.text}" 삭제`, '되돌리기', () => S.put(Object.assign({}, c, { deleted: false })));
     },
-    delPlace(el) {
-      const p = S.get(el.dataset.id); if (!p) return;
-      const ex = S.list('expense').find(e => e.placeId === p.id);
-      const arr = [Object.assign({}, p, { deleted: true })];
-      if (ex) arr.push(Object.assign({}, ex, { deleted: true }));
-      S.putMany(arr);
-      toast(`"${p.title}" 삭제`, '되돌리기', () => {
-        const back = [Object.assign({}, p, { deleted: false })];
-        if (ex) back.push(Object.assign({}, ex, { deleted: false }));
-        S.putMany(back);
-      });
-    },
+    delPlace(el) { closeSwipes(); removePlace(el.dataset.id); },
     star(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { star: !c.star })); },
     editCheck(el) { editCheck(el.dataset.id); },
     editNote(el) { editNote(el.dataset.id); },
