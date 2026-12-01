@@ -380,6 +380,7 @@ details.more .money-in input { background: #fff; }
 
 .toast { position: fixed; z-index: 99; left: 50%; bottom: calc(var(--tab-h) + var(--safe-b) + 90px); transform: translate(-50%, 20px); background: rgba(25, 31, 40, .92); color: #fff; padding: 11px 18px; border-radius: 99px; font-weight: 700; font-size: .92rem; opacity: 0; transition: all .25s; pointer-events: none; white-space: nowrap; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show:has(button) { pointer-events: auto; }
 
 /* 장소 고르기 : 후보 목록, 고른 장소 */
 .sugg { display: flex; flex-direction: column; margin-top: 6px; }

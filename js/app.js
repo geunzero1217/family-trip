@@ -189,7 +189,9 @@
     $$('.toast').forEach(x => x.remove()); // 이전 토스트가 겹쳐 버튼을 가리지 않게
     if (btn) { const b = document.createElement('button'); b.textContent = btn; b.onclick = e => { e.stopPropagation(); fn(); t.remove(); }; t.appendChild(b); }
     document.body.appendChild(t); requestAnimationFrame(() => t.classList.add('show'));
-    setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, btn ? 5000 : 1800);
+    // 되돌리기 있는 알림은 8초, 마우스를 올려 두면 사라지지 않음
+    let timer; const hide = () => { timer = setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, btn ? 8000 : 1800); };
+    t.onpointerenter = () => clearTimeout(timer); t.onpointerleave = () => { clearTimeout(timer); hide(); }; hide();
   }
   function empty(icon, title, sub, btn) {
     return `<div class="empty">${I.c(icon, 'ic big')}<b>${title}</b>${sub ? `<p>${sub}</p>` : ''}${btn || ''}</div>`;
@@ -486,7 +488,7 @@
       title: `"${p.title}" 일정에서 빼기`,
       body: `<div class="pick-list">
         <button class="pick" data-how="wish"><b>가볼만한 곳으로 옮기기</b><span>정보, 메모 그대로</span>${I.u('right')}</button>
-        <button class="pick danger" data-how="del"><b>완전 삭제</b><span>되돌리기 5초</span>${I.u('trash')}</button></div>`,
+        <button class="pick danger" data-how="del"><b>완전 삭제</b><span>되돌리기 가능</span>${I.u('trash')}</button></div>`,
       mount(w) {
         w.addEventListener('click', e => {
           const b = e.target.closest('[data-how]'); if (!b) return;
