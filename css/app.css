@@ -408,7 +408,7 @@ details.more .money-in input { background: #fff; }
 .tl.dragging { z-index: 3; }
 .tl.dragging .tl-card { transform: scale(1.03); box-shadow: 0 10px 28px rgba(0, 0, 0, .16); }
 .tl-hint { text-align: center; margin: 2px 0 10px; }
-.toast button { margin-left: 12px; color: #7CC4FF; font-weight: 800; }
+.toast button { margin: -8px -10px -8px 6px; padding: 8px 10px; color: #7CC4FF; font-weight: 800; pointer-events: auto; } /* 토스트는 눌림 통과, 되돌리기 버튼만 눌림 */
 
 /* 상단 줄이기 */
 .hero { padding: calc(10px + var(--safe-t)) 18px 14px; border-radius: 0 0 22px 22px; margin-bottom: 12px; }

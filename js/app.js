@@ -186,7 +186,8 @@
   function editedBy(it) { return it && it.updatedAt ? `<p class="edited">마지막 수정 : ${esc(pname(it.by) || '누군가')}, ${ago(it.updatedAt)}</p>` : ''; }
   function toast(msg, btn, fn) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
-    if (btn) { const b = document.createElement('button'); b.textContent = btn; b.onclick = () => { fn(); t.remove(); }; t.appendChild(b); }
+    $$('.toast').forEach(x => x.remove()); // 이전 토스트가 겹쳐 버튼을 가리지 않게
+    if (btn) { const b = document.createElement('button'); b.textContent = btn; b.onclick = e => { e.stopPropagation(); fn(); t.remove(); }; t.appendChild(b); }
     document.body.appendChild(t); requestAnimationFrame(() => t.classList.add('show'));
     setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, btn ? 5000 : 1800);
   }
@@ -195,7 +196,7 @@
   }
 
   /* ---------- 바텀 시트 ---------- */
-  const stack = []; let skipPop = 0;
+  const stack = []; let skipPop = 0, pendingReload = false;
   function openSheet({ title, body, cls, mount }) {
     const w = document.createElement('div');
     w.className = 'sheet-wrap ' + (cls || '');
@@ -224,6 +225,7 @@
     const w = stack.pop(); if (!w) return;
     w.classList.remove('open'); setTimeout(() => w.remove(), 260);
     if (!fromPop) { skipPop++; history.back(); }
+    if (!stack.length && pendingReload) { setTimeout(() => location.reload(), 300); return; }
     if (!stack.length && pendingRender) render();
   }
   function closeAll() { while (stack.length) closeSheet(); }
@@ -1145,7 +1147,16 @@
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.run().then(ensureTodayRate); });
       window.addEventListener('online', () => Sync.run());
     }
-    if ('serviceWorker' in navigator && !S.isLocalHost) navigator.serviceWorker.register('sw.js').catch(() => { });
+    if ('serviceWorker' in navigator && !S.isLocalHost) {
+    /* 새 버전이 올라오면 자동으로 새로고침 (앱을 켜 둔 채 백그라운드에 있던 휴대폰도 새 화면으로) */
+    const had = !!navigator.serviceWorker.controller; let reloading = false;
+    const reloadNow = () => { if (reloading) return; if (stack.length) { pendingReload = true; return; } reloading = true; location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) reloadNow(); });
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
+      setInterval(() => reg.update().catch(() => { }), 30 * 60000);
+    }).catch(() => { });
+  }
   }
   window.addEventListener('hashchange', () => { if (/[#&]k=/.test(location.hash)) location.reload(); });
   boot();
