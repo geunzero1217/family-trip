@@ -1152,7 +1152,7 @@
     const had = !!navigator.serviceWorker.controller; let reloading = false;
     const reloadNow = () => { if (reloading) return; if (stack.length) { pendingReload = true; return; } reloading = true; location.reload(); };
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) reloadNow(); });
-    navigator.serviceWorker.register('sw.js').then(reg => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
       setInterval(() => reg.update().catch(() => { }), 30 * 60000);
     }).catch(() => { });
