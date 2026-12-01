@@ -38,6 +38,11 @@
       return item;
     },
     putMany(arr) { arr.forEach(it => this.put(it, true)); this.emit('local'); },
+    /* 처음 예시 데이터 : 시각을 1로 넣어서 서버나 다른 기기의 실제 데이터를 절대 덮어쓰지 않음, 이미 있는 항목은 건너뜀 */
+    seedMany(arr) {
+      arr.forEach(it => { if (this.items[it.id]) return; it.updatedAt = 1; it.by = ''; this.items[it.id] = it; this.pending[it.id] = 1; });
+      this.persist(); this.emit('local'); Sync.schedule();
+    },
     remove(id) { const it = this.items[id]; if (it) this.put(Object.assign({}, it, { deleted: true })); },
     setMe(id) { this.me = id; LS.set('kmj.me', id); },
     setPin(p) { this.pin = p; LS.set('kmj.pin', p); },

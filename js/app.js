@@ -165,7 +165,8 @@
     ].map((w, i) => ({ id: 'wish-' + i, type: 'place', title: w[0], cat: w[1], memo: w[2] + ' (추천 예시, 지워도 됨)', day: 0, time: '', link: '', order: i + 1 }));
     const checks = ['여권 유효기간 확인 (6개월 이상 권장)', '비짓재팬 웹 4명 등록, QR 저장', '엔화 환전 또는 트래블 카드', '데이터 eSIM 또는 포켓 와이파이', '110V 변환 어댑터 (돼지코)', '상비약, 부모님 드시는 약', '보조배터리 (기내 반입만 가능)', '1월 겨울옷, 아소는 더 추움', '여행자 보험']
       .map((t, i) => ({ id: 'chk-' + i, type: 'check', text: t, done: false, order: i + 1 }));
-    S.putMany(base.concat(wish, checks).map(x => Object.assign(x, { createdAt: T })));
+    if (S.server && Object.keys(S.items).length) return; // 서버에 이미 데이터가 있으면 예시 넣지 않음
+    S.seedMany(base.concat(wish, checks).map(x => Object.assign(x, { createdAt: T })));
   }
 
   /* ---------- 공통 조각 ---------- */
@@ -805,13 +806,15 @@
 
   /* ---------- 준비 ---------- */
   function viewCheck() {
-    const cs = S.list('check').sort((a, b) => (b.star ? 1 : 0) - (a.star ? 1 : 0) || byOrder(a, b)), done = cs.filter(c => c.done).length;
+    /* 안 한 것 : 별표 먼저, 순서대로. 한 것 : 맨 아래에 쌓임 (방금 체크한 게 위) */
+    const cs = S.list('check').sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) ||
+      (a.done ? (b.doneAt || 0) - (a.doneAt || 0) : (b.star ? 1 : 0) - (a.star ? 1 : 0) || byOrder(a, b))), done = cs.filter(c => c.done).length;
     let h = `<section class="card">
       <div class="prog-h"><h3 class="card-t">준비물</h3><span>${cs.length}개 중 ${done}개 완료</span></div>
       <div class="prog"><i style="width:${cs.length ? done / cs.length * 100 : 0}%"></i></div>
       <form class="add-check" data-form="check"><input name="t" placeholder="준비물 추가" autocomplete="off"><button aria-label="추가">${I.u('plus')}</button></form>
-      <ul class="checks" data-sortable>${cs.map(c => `<li class="${c.done ? 'done' : ''}${c.star ? ' starred' : ''}" data-id="${c.id}" data-star="${c.star ? 1 : 0}"><button class="ck" data-act="toggle" data-id="${c.id}" aria-label="완료 표시">${I.u('check')}</button><span data-act="editCheck" data-id="${c.id}">${esc(c.text)}${c.done && c.by ? `<small>${esc(pname(c.by))}</small>` : ''}</span><button class="star" data-act="star" data-id="${c.id}" aria-label="별표">${I.u('star')}</button></li>`).join('')}</ul>
-      <p class="hint-line">별표는 맨 위, 꾹 눌러서 끌면 순서 변경</p>
+      <ul class="checks" data-sortable>${cs.map(c => `<li class="${c.done ? 'done' : ''}${c.star ? ' starred' : ''}" data-id="${c.id}" data-star="${c.done ? 'd' : c.star ? 1 : 0}" ${c.done ? 'data-nodrag="1"' : ''}><button class="tl-del" data-act="delCheck" data-id="${c.id}">${I.u('trash')}<span>삭제</span></button><div class="ck-row"><button class="ck" data-act="toggle" data-id="${c.id}" aria-label="완료 표시">${I.u('check')}</button><span data-act="editCheck" data-id="${c.id}">${esc(c.text)}${c.done && c.by ? `<small>${esc(pname(c.by))}</small>` : ''}</span><button class="star" data-act="star" data-id="${c.id}" aria-label="별표">${I.u('star')}</button></div></li>`).join('')}</ul>
+      <p class="hint-line">별표는 맨 위, 체크하면 맨 아래. 꾹 눌러 끌면 순서 변경, 왼쪽으로 밀면 삭제</p>
     </section>`;
     const notes = S.list('note').sort((a, b) => b.updatedAt - a.updatedAt);
     h += `<h3 class="sec">${I.c('note', 'ic s')}공유 메모</h3>`;
@@ -970,7 +973,16 @@
     editPerson(el) { editPerson(el.dataset.id); },
     addDoc(el) { addDoc(el.dataset.id); },
     view(el) { openViewer(el.dataset.owner, Number(el.dataset.i)); },
-    toggle(el) { const c = S.get(el.dataset.id); if (c) S.put(Object.assign({}, c, { done: !c.done })); },
+    toggle(el) {
+      const c = S.get(el.dataset.id); if (!c) return;
+      const li = el.closest('li'); if (li) li.classList.toggle('done', !c.done); // 체크 표시 먼저 보이고 잠시 뒤 아래로
+      setTimeout(() => S.put(Object.assign({}, c, { done: !c.done, doneAt: c.done ? 0 : Date.now() })), 280);
+    },
+    delCheck(el) {
+      const c = S.get(el.dataset.id); if (!c) return;
+      S.put(Object.assign({}, c, { deleted: true }));
+      toast(`"${c.text}" 삭제`, '되돌리기', () => S.put(Object.assign({}, c, { deleted: false })));
+    },
     delPlace(el) {
       const p = S.get(el.dataset.id); if (!p) return;
       const ex = S.list('expense').find(e => e.placeId === p.id);
@@ -997,20 +1009,25 @@
   };
   /* 꾹 눌러서 순서 바꾸기 (준비물) : 0.4초 누르면 잡힘, 같은 묶음(별표, 일반) 안에서만 이동 */
   let drag = null, noClick = false;
-  const closeSwipes = keep => $$('.tl.open').forEach(x => { if (x !== keep) x.classList.remove('open'); });
+  const closeSwipes = keep => $$('[data-sortable] > li.open').forEach(x => { if (x !== keep) x.classList.remove('open'); });
   document.addEventListener('pointerdown', e => {
-    if (!e.target.closest('.tl.open')) closeSwipes();
+    if (!e.target.closest('[data-sortable] > li.open')) closeSwipes();
     const li = e.target.closest('[data-sortable] > li');
     if (!li || e.button > 0 || e.target.closest('.tl-del, a')) return;
     const y0 = e.clientY, x0 = e.clientX;
-    const card = $('.tl-card', li);
+    const card = $('.tl-card, .ck-row', li);
     const off = () => { clearTimeout(t); document.removeEventListener('pointermove', early); document.removeEventListener('pointerup', off); document.removeEventListener('pointercancel', off); };
     const early = ev => {
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (card && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) { off(); swipe(li, card, x0, ev.pointerId); return; }
       if (Math.abs(dy) > 8 || Math.abs(dx) > 8) off();
     };
-    const t = setTimeout(() => { off(); startDrag(li); }, 400);
+    const t = setTimeout(() => {
+      off();
+      if (!li.dataset.nodrag) { startDrag(li); return; }
+      closeSwipes(); li.classList.add('open'); if (navigator.vibrate) navigator.vibrate(15); // 끝낸 준비물 : 꾹 누르면 삭제 버튼만
+      noClick = true; setTimeout(() => { noClick = false; }, 350);
+    }, 400);
     document.addEventListener('pointermove', early);
     document.addEventListener('pointerup', off);
     document.addEventListener('pointercancel', off);
@@ -1041,6 +1058,10 @@
   function moveDrag(e) {
     if (!drag) return;
     const { li, ul } = drag;
+    if (ul.scrollHeight > ul.clientHeight) { // 목록 안 스크롤 : 위아래 끝으로 끌면 따라 움직임
+      const r = ul.getBoundingClientRect();
+      if (e.clientY < r.top + 36) ul.scrollTop -= 10; else if (e.clientY > r.bottom - 36) ul.scrollTop += 10;
+    }
     const sibs = $$(':scope > li', ul).filter(x => x !== li && x.dataset.star === li.dataset.star);
     for (const s of sibs) {
       const r = s.getBoundingClientRect(), mid = r.top + r.height / 2;
@@ -1066,7 +1087,7 @@
   document.addEventListener('contextmenu', e => { if (e.target.closest('[data-sortable]')) e.preventDefault(); });
   document.addEventListener('click', e => {
     if (noClick) { e.stopPropagation(); e.preventDefault(); return; }
-    const openCard = e.target.closest('.tl.open .tl-card'); // 삭제 버튼 열린 카드 누르면 닫기만
+    const openCard = e.target.closest('.tl.open .tl-card, .checks li.open .ck-row'); // 삭제 버튼 열린 카드 누르면 닫기만
     if (openCard) { e.stopPropagation(); e.preventDefault(); closeSwipes(); }
   }, true);
   document.addEventListener('click', e => {

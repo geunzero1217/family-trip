@@ -226,8 +226,14 @@ h1, h2, h3, p { margin: 0; }
 .add-check input { flex: 1; min-width: 0; border: 0; background: var(--bg); border-radius: 12px; padding: 12px 14px; font-size: 1rem; outline: none; }
 .add-check button { width: 3rem; border-radius: 12px; background: var(--pri); color: #fff; display: grid; place-items: center; }
 .checks { list-style: none; padding: 0; margin: 0; }
-.checks li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); background: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: box-shadow .15s, transform .15s; }
-.checks li.dragging { position: relative; z-index: 2; transform: scale(1.02); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); border-radius: 12px; padding-left: 8px; padding-right: 8px; }
+.checks { max-height: calc(6 * (3.25rem + 1px)); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.checks li { position: relative; border-bottom: 1px solid var(--line); background: #fff; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: box-shadow .15s, transform .15s; }
+.ck-row { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-height: 3.25rem; box-sizing: border-box; padding: 6px 0; background: #fff; touch-action: pan-y; transition: transform .2s; }
+.checks li.open .ck-row { transform: translateX(-84px); }
+.checks li.dragging { z-index: 2; transform: scale(1.02); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); border-radius: 12px; }
+.checks li.dragging .ck-row { padding-left: 8px; padding-right: 8px; }
+.checks .tl-del { width: 84px; border-radius: 0; padding-left: 0; flex-direction: row; gap: 4px; }
+.checks li.open .tl-del, .checks li.swiping .tl-del { opacity: 1; }
 .checks .star { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; color: #CDD3DA; }
 .checks .star .ui { width: 1.25rem; height: 1.25rem; }
 .checks li.starred .star { color: #F5A800; }
@@ -238,9 +244,9 @@ body.no-select { -webkit-user-select: none; user-select: none; }
 .ck { width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 2px solid #CDD3DA; display: grid; place-items: center; color: transparent; flex: none; }
 .ck .ui { width: 1rem; height: 1rem; }
 .checks li.done .ck { background: var(--green); border-color: var(--green); color: #fff; }
-.checks li span { flex: 1; font-weight: 600; cursor: pointer; }
-.checks li.done span { color: var(--faint); text-decoration: line-through; }
-.checks li span small { margin-left: 6px; font-size: .72rem; color: var(--faint); text-decoration: none; display: inline-block; }
+.ck-row > span { flex: 1; font-weight: 600; cursor: pointer; }
+.checks li.done .ck-row > span { color: var(--faint); text-decoration: line-through; }
+.ck-row > span small { margin-left: 6px; font-size: .72rem; color: var(--faint); text-decoration: none; display: inline-block; }
 .note { cursor: pointer; background: #FFFDF0; }
 .note b { font-size: 1.05rem; font-weight: 800; }
 .note p { font-size: .9rem; color: #4E5968; white-space: pre-wrap; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
