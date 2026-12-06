@@ -899,8 +899,9 @@
       <div class="set-info">
         <p><b>저장 방식</b> ${S.server ? '가족 공유 서버 (구글 시트)' : '이 기기에만 저장 (테스트 모드)'}</p>
         ${S.server ? `<p><b>마지막 동기화</b> ${Sync.lastOk ? ago(Sync.lastOk) : '아직'}${S.pendingCount() ? `, 보낼 것 ${S.pendingCount()}개` : ''}</p>` : ''}
-        <div class="set-btns"><button type="button" class="btn-soft" data-share>${I.u('share')} 가족 링크 공유</button><button type="button" class="btn-soft" data-backup>${I.u('download')} 백업 받기</button></div>
-        <p class="muted">홈 화면에 추가하면 앱처럼 사용. 아이폰 : 사파리 공유 버튼 → 홈 화면에 추가. 갤럭시 : 크롬 메뉴 → 홈 화면에 추가</p>
+        ${S.server ? `<p><b>일반 링크 비밀번호</b> <span data-epw-state>확인 중</span></p>` : ''}
+        <div class="set-btns">${S.server ? `<button type="button" class="btn-soft" data-epw>${I.u('edit')} 비밀번호 정하기</button>` : ''}<button type="button" class="btn-soft" data-share>${I.u('share')} 가족 링크 공유</button><button type="button" class="btn-soft" data-backup>${I.u('download')} 백업 받기</button></div>
+        <p class="muted">홈 화면에 추가하면 앱처럼 사용. 아이폰 : 사파리 공유 버튼 → 홈 화면에 추가. 갤럭시 : 크롬 메뉴 → 홈 화면에 추가. 홈 화면 앱은 처음 열 때 비밀번호 한 번 입력</p>
       </div></form>`;
     openSheet({
       title: '설정', body, mount(w) {
@@ -911,6 +912,10 @@
           LS.set('kmj.big', v.big === '1');
           ui.day = null; closeSheet(); render(); toast('저장 완료');
         };
+        let epwSet = false;
+        const st = $('[data-epw-state]', w);
+        if (st) Sync.call('ping', {}).then(r => { epwSet = !!(r && r.entryPw); st.textContent = epwSet ? '켜짐' : '꺼짐 (가족 링크로만 열림)'; }).catch(() => { st.textContent = '확인 못함'; });
+        const eb = $('[data-epw]', w); if (eb) eb.onclick = () => { closeSheet(); setTimeout(() => editEntryPw(epwSet), 150); };
         $('[data-share]', w).onclick = async () => {
           const url = location.origin + location.pathname + (S.server && S.pin ? '#k=' + S.pin : '');
           try { if (navigator.share) await navigator.share({ title: t.title, url }); else { await navigator.clipboard.writeText(url); toast('주소 복사 완료'); } } catch (e) { /* 취소 */ }
@@ -928,8 +933,54 @@
   function renderNoKey() {
     $("#app").innerHTML = `<div class="gate">
       <div class="gate-art">${I.c("passport", "ic big")}${I.c("plane", "ic big")}</div>
-      <h1>가족 전용 링크로 열기</h1>
-      <p>여권, QR이 들어 있어서 가족에게 받은 링크로만 열림. 받은 링크를 다시 눌러 열기</p></div>`;
+      <h1>비밀번호로 열기</h1>
+      <p>여권, QR이 들어 있어서 가족만 열 수 있음. 가족 링크로 열면 비밀번호 없이 바로 열림</p>
+      <form class="gate-f" id="unlock">
+        <input type="password" name="pw" placeholder="비밀번호" autocomplete="current-password" required>
+        <p class="gate-err"></p>
+        <button class="btn-pri">열기</button>
+      </form>
+      <p class="muted">홈 화면 앱은 처음 한 번만 입력</p></div>`;
+    const f = $('#unlock'), err = $('.gate-err', f), btn = $('button', f);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const pw = f.pw.value; if (!pw) return;
+      btn.disabled = true; btn.textContent = '확인 중'; err.textContent = '';
+      try {
+        const r = await Sync.call('unlock', { pw });
+        if (r && r.ok && r.key) { S.setPin(r.key); location.reload(); return; }
+        err.textContent = (r && r.error) || '열지 못함. 다시';
+      } catch (x) { err.textContent = '인터넷 연결 확인 후 다시'; }
+      btn.disabled = false; btn.textContent = '열기'; f.pw.select();
+    };
+  }
+  /* 일반 링크 비밀번호 정하기 (가족 링크로 연 기기에서만) */
+  function editEntryPw(isSet) {
+    const body = `<form class="form">
+      <label class="fld"><span>새 비밀번호 (6자 이상)</span><input type="password" name="pw" autocomplete="new-password" minlength="6" maxlength="40"></label>
+      <label class="fld"><span>한 번 더</span><input type="password" name="pw2" autocomplete="new-password"></label>
+      <p class="muted">일반 주소로 들어오거나 홈 화면 앱을 처음 열 때 입력. 가족 링크는 지금처럼 그대로 열림. 숫자만 쓰면 8자리 이상 권장</p>
+      <div class="form-foot">${isSet ? '<button type="button" class="btn-del" data-off>비밀번호 끄기</button>' : ''}<button class="btn-pri">저장</button></div></form>`;
+    openSheet({
+      title: '일반 링크 비밀번호', body, mount(w) {
+        const f = $('form', w);
+        const send = async (pw, done) => {
+          try {
+            const r = await Sync.call('setEntryPw', { pw });
+            if (r && r.ok) { closeSheet(); toast(done); } else toast((r && r.error) || '저장 실패');
+          } catch (e) { toast('인터넷 연결 확인 후 다시'); }
+        };
+        f.onsubmit = e => {
+          e.preventDefault();
+          const v = formVals(f);
+          if ((v.pw || '').length < 6) { toast('6자 이상'); return; }
+          if (v.pw !== v.pw2) { toast('두 칸이 다름'); return; }
+          send(v.pw, '비밀번호 저장 완료');
+        };
+        const off = $('[data-off]', w);
+        if (off) off.onclick = () => { if (confirm('비밀번호 입장을 끌까요? 가족 링크로만 열림')) send('', '비밀번호 입장 끔'); };
+      },
+    });
   }
   function renderWho() {
     $('#app').innerHTML = `<div class="gate">

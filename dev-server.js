@@ -10,8 +10,15 @@ const mapsKey = () => { try { return (fs.readFileSync(path.join(root, 'server/ke
 function api(req) {
   // 가족 링크 열쇠 흉내 : http://localhost:8090/?server=1#k=localtestkey0000
   const KEY = 'localtestkey0000';
+  if (req.action === 'unlock') {
+    if (!mock.entryPw) return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' };
+    if (mock.fails >= 5) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠김. 15분 뒤 다시' };
+    if (String(req.pw || '') === mock.entryPw) { mock.fails = 0; return { ok: true, key: KEY }; }
+    mock.fails = (mock.fails || 0) + 1; return { ok: false, code: 'bad', error: '비밀번호가 다름' };
+  }
   if (String(req.pin || '') !== KEY && String(req.pin || '') !== '1234') return { ok: false, code: 'pin', error: '가족 링크가 아님' };
-  if (req.action === 'ping') return { ok: true, key: KEY, mapsKey: mapsKey() };
+  if (req.action === 'ping') return { ok: true, key: KEY, mapsKey: mapsKey(), entryPw: !!mock.entryPw };
+  if (req.action === 'setEntryPw') { const pw = String(req.pw || ''); if (pw && pw.length < 6) return { ok: false, error: '6자 이상 40자 이하' }; mock.entryPw = pw; mock.fails = 0; return { ok: true, set: !!pw }; }
   if (req.action === 'pull') {
     const since = Number(req.since) || 0; let max = since; const items = [];
     Object.values(mock.items).forEach(r => { if (r.srv > since) { items.push(JSON.parse(r.json)); max = Math.max(max, r.srv); } });

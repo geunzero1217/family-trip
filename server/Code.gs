@@ -1,7 +1,9 @@
 /* 가족여행 공유 서버 (구글 시트에 연결된 Apps Script)
    시트 탭 : items (일정, 비용, 예약 등), files (사진을 잘라서 저장)
    접근 : 가족 링크 끝의 #k=열쇠 (key.gs의 FAMILY_KEY, 공개 저장소에는 없음)
-   구글 지도 키 : key.gs의 MAPS_KEY (있으면 ping 응답으로 가족 기기에만 전달) */
+   구글 지도 키 : key.gs의 MAPS_KEY (있으면 ping 응답으로 가족 기기에만 전달)
+   일반 링크 비밀번호 : 앱 설정에서 정함 → 스크립트 속성 ENTRY_PW (소금:해시, 원래 비밀번호는 저장 안 함)
+     맞으면 가족 열쇠를 돌려줌. 15분 안에 5번 틀리면 15분 잠김 */
 
 const CHUNK = 45000;
 
@@ -10,11 +12,14 @@ function doGet() { return out({ ok: true, message: '여행 서버 동작 중' })
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
+  /* 비밀번호로 열기 : 가족 링크 없이 들어온 기기 (홈 화면 앱 등) */
+  if (req.action === 'unlock') return out(unlock(String(req.pw || '')));
   /* 가족 링크 열쇠(FAMILY_KEY, key.gs)만 통과 */
   const given = String(req.pin || '');
   if (given !== FAMILY_KEY) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
 
-  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY, mapsKey: typeof MAPS_KEY === 'string' ? MAPS_KEY : '' });
+  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY, mapsKey: typeof MAPS_KEY === 'string' ? MAPS_KEY : '', entryPw: !!PropertiesService.getScriptProperties().getProperty('ENTRY_PW') });
+  if (req.action === 'setEntryPw') return out(setEntryPw(String(req.pw || '')));
   if (req.action === 'file') return out(getFile(String(req.id || '')));
   if (req.action === 'search') return out(search(String(req.q || '').slice(0, 100)));
 
@@ -25,6 +30,31 @@ function doPost(e) {
     if (req.action === 'upload') return out(upload(String(req.id || ''), String(req.data || '')));
     return out({ ok: false, error: '알 수 없는 요청' });
   } finally { lock.releaseLock(); }
+}
+
+function pwHash(pw, salt) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pw, Utilities.Charset.UTF_8));
+}
+function setEntryPw(pw) {
+  const props = PropertiesService.getScriptProperties();
+  if (!pw) { props.deleteProperty('ENTRY_PW'); return { ok: true, set: false }; }
+  if (pw.length < 6 || pw.length > 40) return { ok: false, error: '6자 이상 40자 이하' };
+  const salt = Utilities.getUuid();
+  props.setProperty('ENTRY_PW', salt + ':' + pwHash(pw, salt));
+  CacheService.getScriptCache().remove('pwFails');
+  return { ok: true, set: true };
+}
+function unlock(pw) {
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('pwFails') || 0);
+  if (fails >= 5) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠김. 15분 뒤 다시' };
+  const v = PropertiesService.getScriptProperties().getProperty('ENTRY_PW');
+  if (!v) { Utilities.sleep(700); return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' }; }
+  const i = v.indexOf(':'), salt = v.slice(0, i), h = v.slice(i + 1);
+  if (pw && pwHash(pw, salt) === h) { cache.remove('pwFails'); return { ok: true, key: FAMILY_KEY }; }
+  cache.put('pwFails', String(fails + 1), 900);
+  Utilities.sleep(800);
+  return { ok: false, code: 'bad', error: '비밀번호가 다름' + (fails + 1 >= 3 ? ` (${5 - fails - 1}번 더 틀리면 15분 잠김)` : '') };
 }
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
