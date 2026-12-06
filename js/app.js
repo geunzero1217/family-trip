@@ -916,10 +916,7 @@
         const st = $('[data-epw-state]', w);
         if (st) Sync.call('ping', {}).then(r => { epwSet = !!(r && r.entryPw); st.textContent = epwSet ? '켜짐' : '꺼짐 (가족 링크로만 열림)'; }).catch(() => { st.textContent = '확인 못함'; });
         const eb = $('[data-epw]', w); if (eb) eb.onclick = () => { closeSheet(); setTimeout(() => editEntryPw(epwSet), 150); };
-        $('[data-share]', w).onclick = async () => {
-          const url = location.origin + location.pathname + (S.server && S.pin ? '#k=' + S.pin : '');
-          try { if (navigator.share) await navigator.share({ title: t.title, url }); else { await navigator.clipboard.writeText(url); toast('주소 복사 완료'); } } catch (e) { /* 취소 */ }
-        };
+        $('[data-share]', w).onclick = () => { closeSheet(); setTimeout(shareLink, 150); };
         $('[data-backup]', w).onclick = () => {
           const a = document.createElement('a');
           a.href = URL.createObjectURL(new Blob([S.exportJSON()], { type: 'application/json' }));
@@ -953,6 +950,21 @@
       } catch (x) { err.textContent = '인터넷 연결 확인 후 다시'; }
       btn.disabled = false; btn.textContent = '열기'; f.pw.select();
     };
+  }
+  /* 가족 링크 공유 : 받을 사람을 고르면 그 사람 기기는 누구세요 없이 바로 열림 */
+  function shareLink() {
+    const base = location.origin + location.pathname + (S.server && S.pin ? '#k=' + S.pin : '');
+    const body = `<div class="pick-list">${people().map(p => `<button class="pick" data-me="${p.id}">${I.face(p.face, 'face')}<b>${esc(p.name)}</b><span>에게 보낼 링크</span>${I.u('share')}</button>`).join('')}
+      <button class="pick" data-me=""><b>아무나</b><span>처음 열 때 누구인지 고름</span>${I.u('share')}</button></div>`;
+    openSheet({
+      title: '누구에게 보낼 링크', body, mount(w) {
+        w.addEventListener('click', async e => {
+          const b = e.target.closest('[data-me]'); if (!b) return;
+          const url = base + (b.dataset.me && S.server && S.pin ? '&me=' + b.dataset.me : '');
+          try { if (navigator.share) await navigator.share({ title: trip().title, url }); else { await navigator.clipboard.writeText(url); toast('주소 복사 완료'); } } catch (x) { /* 취소 */ }
+        });
+      },
+    });
   }
   /* 일반 링크 비밀번호 정하기 (가족 링크로 연 기기에서만) */
   function editEntryPw(isSet) {
@@ -989,7 +1001,10 @@
       <div class="who-grid">${people().map(p => `<button data-act="iam" data-id="${p.id}">${I.face(p.face, 'face lg')}<b>${esc(p.name)}</b></button>`).join('')}</div></div>`;
   }
   function renderLoading() {
-    $('#app').innerHTML = `<div class="gate">${I.c('suitcase', 'ic big')}<h1>여행 정보 불러오는 중</h1><p>인터넷 연결 필요</p><button class="btn-soft" data-act="retry">다시 시도</button></div>`;
+    const bad = Sync.state === 'error' || Sync.state === 'offline';
+    $('#app').innerHTML = bad
+      ? `<div class="gate">${I.c('suitcase', 'ic big')}<h1>불러오지 못함</h1><p>${Sync.state === 'offline' ? '인터넷 연결 확인 후 다시' : '잠시 뒤 다시'}</p><button class="btn-soft" data-act="retry">다시 시도</button></div>`
+      : `<div class="gate">${I.c('suitcase', 'ic big')}<h1>여행 정보 불러오는 중</h1><span class="spin"></span><p>처음 한 번만 몇 초 걸림</p></div>`;
   }
 
   /* ---------- 렌더 ---------- */
@@ -1036,7 +1051,7 @@
     });
   }
   S.on(src => {
-    if (src === 'sync') { const s = $('#sync'); if (s) s.innerHTML = syncPill(); return; }
+    if (src === 'sync') { if (S.pin && !S.get('trip')) { render(); return; } const s = $('#sync'); if (s) s.innerHTML = syncPill(); return; }
     if (src === 'pin') { closeAll(); render(); return; }
     if (src === 'local') { if (!stack.length && !drag) render(); else pendingRender = true; return; }
     softRender();
@@ -1186,6 +1201,8 @@
   async function boot() {
     /* 가족 링크 : 주소 끝 #k=열쇠 → 이 기기에 저장하고 주소창에서는 지움 */
     const hk = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{8,})/) || [])[1];
+    const hm = (location.hash.match(/[#&]me=([A-Za-z0-9_-]+)/) || [])[1];
+    if (hm && !S.me) S.setMe(hm); // 사람별 링크 : 처음 여는 기기는 누구세요 건너뜀
     if (hk) { S.setPin(hk); history.replaceState(null, '', location.pathname + location.search); }
     if (!S.server) { if (!S.get('trip')) seed(); fillFlightTimes(); render(); ensureTodayRate(); }
     else {
