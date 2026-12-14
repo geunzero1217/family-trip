@@ -90,24 +90,26 @@
     /* 대표 사진 : 장소 번호 → 사진 주소 (기기에 3일 보관, 사진 주소 자체는 요금 없음)
        요금이 드는 건 사진 주소를 처음 받아 올 때 한 번 (기기당 하루 150번까지) */
     _ph: {},
-    photo(pid) {
+    photo(pid, idx, w) { // idx : 몇 번째 사진 (기본 0), w : 가로 크기
       if (!pid || !this.ok()) return Promise.resolve(null);
-      const k = 'kmj.ph.' + pid, c = LS.get(k, null);
+      idx = idx || 0; w = w || 600;
+      const id = pid + (idx ? '.' + idx : '') + (w !== 600 ? '.' + w : '');
+      const k = 'kmj.ph.' + id, c = LS.get(k, null);
       if (c && Date.now() - c.t < 3 * 864e5) return Promise.resolve(c.u ? c : null);
-      if (this._ph[pid]) return this._ph[pid];
-      return this._ph[pid] = (async () => {
+      if (this._ph[id]) return this._ph[id];
+      return this._ph[id] = (async () => {
         try {
           if (!this.spend('ph', 150)) return null;
           const key = encodeURIComponent(this.key());
           const d = await fetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(pid) + '?fields=photos&key=' + key).then(r => r.json());
-          const ph = d.photos && d.photos[0];
+          const ph = d.photos && (d.photos[idx] || d.photos[0]);
           if (!ph) { LS.set(k, { u: '', t: Date.now() }); return null; }
-          const m = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=600&skipHttpRedirect=true&key=' + key).then(r => r.json());
+          const m = await fetch('https://places.googleapis.com/v1/' + ph.name + '/media?maxWidthPx=' + w + '&skipHttpRedirect=true&key=' + key).then(r => r.json());
           const a = (ph.authorAttributions || [])[0];
           const v = { u: m.photoUri || '', by: a ? a.displayName : '', t: Date.now() };
           LS.set(k, v);
           return v.u ? v : null;
-        } catch (e) { return null; } finally { delete this._ph[pid]; }
+        } catch (e) { return null; } finally { delete this._ph[id]; }
       })();
     },
     forgetPhoto(pid) { LS.set('kmj.ph.' + pid, null); },

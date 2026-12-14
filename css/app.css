@@ -491,3 +491,11 @@ details.more .money-in input { background: #fff; }
 .driver-full span { font-size: 1.5rem; line-height: 1.4; word-break: break-all; }
 .driver-full .dk { color: var(--sub); font-size: .9rem; margin-top: 20px; }
 .driver b, .driver span, .driver-full .dz, .driver-full b, .driver-full span { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif; }
+
+/* 여행 목록 대표 사진 */
+.trip-card.has-cover { padding-top: 0; overflow: hidden; }
+.trip-card .cover { position: relative; height: 170px; margin: 0 -48px 16px -20px; background: linear-gradient(135deg, #E8F3FF, #D6E9FF) center / cover no-repeat; }
+.trip-card .cover.on { animation: covIn .4s ease; }
+@keyframes covIn { from { opacity: .3; } to { opacity: 1; } }
+.trip-card .cover .by { position: absolute; right: 8px; bottom: 6px; font-size: .62rem; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.trip-card.has-cover > .ui { top: calc(50% + 85px); }

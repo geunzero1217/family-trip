@@ -971,13 +971,27 @@
       return n < 1 ? 'D-' + (1 - n) : n <= len ? '여행 ' + n + '일차' : '다녀온 여행';
     };
     const range2 = t => { if (!t.start) return '처음 열면 날짜 표시'; const a = parseD(t.start), b = parseD(t.start); b.setDate(b.getDate() + (Number(t.nights) || 0)); return mdw(a) + ' ~ ' + mdw(b) + (t.nights != null ? ', ' + t.nights + '박 ' + (Number(t.nights) + 1) + '일' : ''); };
-    const list = S.trips.slice().sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')));
+    // 처음 링크로 막 추가해서 아직 안 열어 본 여행 : 이름, 날짜 기본값
+    const KNOWN = { kumamoto: { title: '구마모토 가족여행', start: '2027-01-08', nights: 3 }, qingdao: { title: '칭다오 여행', start: '2027-01-26', nights: 4 } };
+    const list = S.trips.map(t => Object.assign({}, KNOWN[t.id] || {}, Object.fromEntries(Object.entries(t).filter(([, v]) => v != null && v !== '')))).sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')));
+    /* 대표 사진 : 구글 지도 장소 사진 (구마모토 쿠마몬 스퀘어, 칭다오 잔교) */
+    const COVER = { kumamoto: ['ChIJ0yu7wAv0QDUR9Ml7hdGOYuo', 2], qingdao: ['ChIJa3aYWYsPljURmWfiJ9p_T1Y', 1] };
     $('#app').innerHTML = `<div class="trips">
       <header class="trips-h"><h1>여행 플래너</h1><p>여행을 눌러서 열기</p></header>
-      ${list.map(t => `<button class="trip-card" data-act="openTrip" data-id="${esc(t.id)}">
-        <span class="dday">${esc(dd(t) || '열기')}</span><b>${esc(t.title || ({ kumamoto: '구마모토 가족여행', qingdao: '칭다오 여행' })[t.id] || t.id)}</b><small>${esc(range2(t))}</small>${I.u('right')}</button>`).join('')}
+      ${list.map(t => `<button class="trip-card${COVER[t.id] ? ' has-cover' : ''}" data-act="openTrip" data-id="${esc(t.id)}">
+        ${COVER[t.id] ? `<div class="cover" data-cover="${esc(t.id)}"><small class="by"></small></div>` : ''}<span class="dday">${esc(dd(t) || '열기')}</span><b>${esc(t.title || t.id)}</b><small>${esc(range2(t))}</small>${I.u('right')}</button>`).join('')}
       <button class="add-row" data-act="addTrip">${I.u('plus')}<span>다른 여행 추가 (비밀번호)</span></button>
     </div>`;
+    const fill = () => list.forEach(t => {
+      const c = COVER[t.id]; if (!c) return;
+      GMap.photo(c[0], c[1], 1000).then(p => {
+        const el = $(`[data-cover="${t.id}"]`); if (!p || !el) return;
+        el.style.backgroundImage = `url("${p.u}")`; el.classList.add('on');
+        if (p.by) $('.by', el).textContent = '사진 ' + p.by + ', Google';
+      });
+    });
+    if (GMap.key()) fill();
+    else if (list[0]) Sync.call('ping', { pin: list[0].key }).then(r => { if (r && r.ok && r.mapsKey) { GMap.setKey(r.mapsKey); fill(); } }).catch(() => { });
   }
 
   /* ---------- 입구 화면 ---------- */
