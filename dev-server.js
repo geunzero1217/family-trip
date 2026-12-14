@@ -4,21 +4,28 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = __dirname, port = Number(process.argv[2]) || 8090;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
-const mock = { pin: '', srv: 0, items: {}, files: {} };
+// 여행 여러 개 흉내 : 구마모토 http://localhost:8090/?server=1#k=localtestkey0000
+//                     칭다오   http://localhost:8090/?server=1#t=qingdao&k=localqingdao0000
+const KEYS = { kumamoto: 'localtestkey0000', qingdao: 'localqingdao0000' };
+const mocks = {};
+const mockOf = t => mocks[t] || (mocks[t] = { srv: 0, items: {}, files: {}, entryPw: '' });
+let fails = 0;
 // 구글 지도 키 : server/key.gs의 MAPS_KEY (저장소에는 없음)
 const mapsKey = () => { try { return (fs.readFileSync(path.join(root, 'server/key.gs'), 'utf8').match(/MAPS_KEY\s*=\s*'([^']*)'/) || [])[1] || ''; } catch (e) { return ''; } };
 function api(req) {
-  // 가족 링크 열쇠 흉내 : http://localhost:8090/?server=1#k=localtestkey0000
-  const KEY = 'localtestkey0000';
   if (req.action === 'unlock') {
-    if (!mock.entryPw) return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' };
-    if (mock.fails >= 5) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠김. 15분 뒤 다시' };
-    if (String(req.pw || '') === mock.entryPw) { mock.fails = 0; return { ok: true, key: KEY }; }
-    mock.fails = (mock.fails || 0) + 1; return { ok: false, code: 'bad', error: '비밀번호가 다름' };
+    const pw = String(req.pw || ''); const set = Object.keys(KEYS).filter(t => mockOf(t).entryPw);
+    if (!set.length) return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' };
+    if (fails >= 5) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠김. 15분 뒤 다시' };
+    const found = set.filter(t => pw && mockOf(t).entryPw === pw).map(t => ({ id: t, key: KEYS[t], title: (JSON.parse((mockOf(t).items.trip || {}).json || '{}').title) || '' }));
+    if (found.length) { fails = 0; return { ok: true, key: found[0].key, trips: found }; }
+    fails++; return { ok: false, code: 'bad', error: '비밀번호가 다름' };
   }
-  if (String(req.pin || '') !== KEY && String(req.pin || '') !== '1234') return { ok: false, code: 'pin', error: '가족 링크가 아님' };
-  if (req.action === 'ping') return { ok: true, key: KEY, mapsKey: mapsKey(), entryPw: !!mock.entryPw };
-  if (req.action === 'setEntryPw') { const pw = String(req.pw || ''); if (pw && pw.length < 6) return { ok: false, error: '6자 이상 40자 이하' }; mock.entryPw = pw; mock.fails = 0; return { ok: true, set: !!pw }; }
+  const trip = Object.keys(KEYS).find(t => KEYS[t] === String(req.pin || ''));
+  if (!trip) return { ok: false, code: 'pin', error: '가족 링크가 아님' };
+  const mock = mockOf(trip);
+  if (req.action === 'ping') return { ok: true, key: KEYS[trip], trip, mapsKey: mapsKey(), entryPw: !!mock.entryPw };
+  if (req.action === 'setEntryPw') { const pw = String(req.pw || ''); if (pw && pw.length < 6) return { ok: false, error: '6자 이상 40자 이하' }; mock.entryPw = pw; fails = 0; return { ok: true, set: !!pw }; }
   if (req.action === 'pull') {
     const since = Number(req.since) || 0; let max = since; const items = [];
     Object.values(mock.items).forEach(r => { if (r.srv > since) { items.push(JSON.parse(r.json)); max = Math.max(max, r.srv); } });

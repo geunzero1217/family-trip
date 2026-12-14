@@ -10,20 +10,63 @@
   // localhost에서 ?server=1 : 실제 서버 말고 dev-server.js의 가짜 서버(/api) 사용
   const SERVER = isLocalHost ? (forceServer ? '/api' : '') : (window.CONFIG.API_URL || '');
 
+  /* 여행 여러 개 : tp.trips = [{ id, key, title, start, nights }]
+     지금 여행은 이 창 기준(sessionStorage) → 앱을 새로 켜면 여행이 2개 이상일 때 목록부터
+     링크 #t=여행&k=열쇠 (t 없으면 구마모토 : 장인어른, 장모님 예전 링크)
+     구마모토는 예전 저장 이름(kmj.) 그대로, 다른 여행은 tp.여행이름. */
+  const SS = {
+    get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { } },
+  };
+  let trips = LS.get('tp.trips', null);
+  if (!Array.isArray(trips)) { trips = []; const old = LS.get('kmj.pin', ''); if (old) trips.push({ id: 'kumamoto', key: old }); }
+  const hk = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{8,})/) || [])[1];
+  const ht = (location.hash.match(/[#&]t=([a-z0-9_-]{2,30})/) || [])[1];
+  let cur = SS.get('tp.cur') || '';
+  if (hk) {
+    const id = ht || 'kumamoto', t = trips.find(x => x.id === id);
+    if (t) t.key = hk; else trips.push({ id, key: hk });
+    cur = id; SS.set('tp.list', null);
+  }
+  if (!SERVER) cur = 'kumamoto'; // 테스트 모드 : 이 기기에만, 여행 하나
+  else {
+    if (cur && !trips.find(x => x.id === cur)) cur = '';
+    if (!cur && trips.length === 1 && SS.get('tp.list') !== '1') cur = trips[0].id;
+    if (cur) SS.set('tp.add', null);
+  }
+  LS.set('tp.trips', trips); SS.set('tp.cur', cur || null);
+  const P = !cur || cur === 'kumamoto' ? 'kmj.' : 'tp.' + cur + '.';
+  const tripEntry = () => trips.find(x => x.id === cur) || {};
+
   function uid(p) { return (p || 'x') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   const Store = {
-    items: LS.get('kmj.items', {}),
-    pending: LS.get('kmj.pending', {}),
-    srv: LS.get('kmj.srv', 0),
-    me: LS.get('kmj.me', ''),
-    pin: LS.get('kmj.pin', ''),
+    items: LS.get(P + 'items', {}),
+    pending: LS.get(P + 'pending', {}),
+    srv: LS.get(P + 'srv', 0),
+    // 다른 여행에서 이미 고른 사람(나, 아내)이면 그대로
+    me: LS.get(P + 'me', '') || (P !== 'kmj.' && ['per-me', 'per-wife'].includes(LS.get('kmj.me', '')) ? LS.get('kmj.me', '') : ''),
+    pin: SERVER ? (tripEntry().key || '') : LS.get('kmj.pin', ''),
     server: SERVER,
+    tripId: cur, trips, prefix: P, addMode: SERVER && !cur && SS.get('tp.add') === '1',
+    /* 여행 목록 */
+    saveTrips() { LS.set('tp.trips', trips); },
+    addTrips(list) {
+      (list || []).forEach(n => { if (!n || !n.id || !n.key) return; const t = trips.find(x => x.id === n.id); if (t) { t.key = n.key; if (n.title) t.title = n.title; } else trips.push({ id: n.id, key: n.key, title: n.title || '' }); });
+      this.saveTrips();
+    },
+    saveTripMeta(m) {
+      const t = tripEntry(); if (!t.id) return;
+      if (t.title !== m.title || t.start !== m.start || t.nights !== m.nights) { Object.assign(t, { title: m.title, start: m.start, nights: m.nights }); this.saveTrips(); }
+    },
+    openTrip(id) { SS.set('tp.cur', id); SS.set('tp.list', null); SS.set('tp.add', null); location.replace(location.pathname + location.search); },
+    showList() { SS.set('tp.cur', null); SS.set('tp.list', '1'); SS.set('tp.add', null); location.replace(location.pathname + location.search); },
+    showAdd() { SS.set('tp.cur', null); SS.set('tp.list', '1'); SS.set('tp.add', '1'); location.replace(location.pathname + location.search); },
     isLocalHost,
     listeners: [],
     on(fn) { this.listeners.push(fn); },
     emit(src) { this.listeners.forEach(f => { try { f(src); } catch (e) { console.error(e); } }); },
-    persist() { LS.set('kmj.items', this.items); LS.set('kmj.pending', this.pending); LS.set('kmj.srv', this.srv); },
+    persist() { LS.set(P + 'items', this.items); LS.set(P + 'pending', this.pending); LS.set(P + 'srv', this.srv); },
     get(id) { const it = this.items[id]; return it && !it.deleted ? it : null; },
     list(type) { return Object.values(this.items).filter(i => i.type === type && !i.deleted); },
     put(item, quiet) {
@@ -44,15 +87,21 @@
       this.persist(); this.emit('local'); Sync.schedule();
     },
     remove(id) { const it = this.items[id]; if (it) this.put(Object.assign({}, it, { deleted: true })); },
-    setMe(id) { this.me = id; LS.set('kmj.me', id); },
-    setPin(p) { this.pin = p; LS.set('kmj.pin', p); },
+    setMe(id) { this.me = id; LS.set(P + 'me', id); },
+    setPin(p) {
+      this.pin = p;
+      if (!SERVER) { LS.set('kmj.pin', p); return; }
+      const i = trips.findIndex(x => x.id === cur);
+      if (p) { if (i >= 0) trips[i].key = p; } else if (i >= 0) { trips.splice(i, 1); SS.set('tp.cur', null); } // 열쇠가 막힌 여행은 목록에서 뺌
+      this.saveTrips();
+    },
     pendingCount() { return Object.keys(this.pending).length + Files.upq.length; },
     exportJSON() { return JSON.stringify(Object.values(this.items).filter(i => !i.deleted), null, 2); },
   };
 
   /* 사진 : IndexedDB에 보관 → 인터넷 없어도 QR 열림 */
   const Files = {
-    db: null, mem: {}, upq: LS.get('kmj.upq', []), loading: {},
+    db: null, mem: {}, upq: LS.get(P + 'upq', []), loading: {},
     open() {
       if (this.db) return Promise.resolve(this.db);
       return new Promise((res, rej) => {
@@ -81,7 +130,7 @@
     async add(data) {
       const id = uid('f');
       await this.set(id, data);
-      if (SERVER) { this.upq.push(id); LS.set('kmj.upq', this.upq); Sync.schedule(); }
+      if (SERVER) { this.upq.push(id); LS.set(P + 'upq', this.upq); Sync.schedule(); }
       return id;
     },
     async load(id) {
@@ -145,7 +194,7 @@
           const id = Files.upq[0];
           const data = await Files.get(id);
           if (data) { const r = await this.call('upload', { id, data }, 90000); check(r); }
-          Files.upq.shift(); LS.set('kmj.upq', Files.upq);
+          Files.upq.shift(); LS.set(P + 'upq', Files.upq);
         }
         const ids = Object.keys(Store.pending);
         if (ids.length) {

@@ -3,11 +3,13 @@
    키가 없거나 막히면 GMap.ok() = false → 앱은 예전 방식(검색 임베드)으로 동작 */
 (function () {
   'use strict';
-  const CENTER = { lat: 32.8031, lng: 130.7079 }; // 구마모토 시내
+  let CENTER = { lat: 32.8031, lng: 130.7079 }; // 기본 : 구마모토 시내 (여행마다 GMap.setArea로 바꿈)
+  let REGION = 'jp', ZH = false; // ZH : 중국 여행이면 중국어 이름, 주소도 같이 받음 (기사님께 보여주기)
   let loading = null, failed = false;
 
   const GMap = {
-    CENTER,
+    get CENTER() { return CENTER; },
+    setArea(a) { if (a && a.lat && a.lng) CENTER = { lat: Number(a.lat), lng: Number(a.lng) }; if (a && a.region) REGION = a.region; ZH = !!(a && a.zh); },
     key() { return window.LS ? LS.get('kmj.mapsKey', '') : ''; },
     setKey(k) { if (k !== this.key()) { LS.set('kmj.mapsKey', k || ''); failed = false; } },
     ok() { return !!this.key() && !failed; },
@@ -27,7 +29,7 @@
         window.gm_authFailure = () => { failed = true; rej(new Error('지도 키 오류')); if (window.onGmapFail) window.onGmapFail(); };
         const s = document.createElement('script');
         s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(this.key()) +
-          '&v=weekly&language=ko&region=JP&libraries=places&loading=async&callback=__gmapReady';
+          '&v=weekly&language=ko&region=KR&libraries=places&loading=async&callback=__gmapReady';
         s.async = true;
         s.onerror = () => { loading = null; rej(new Error('지도 불러오기 실패')); };
         document.head.appendChild(s);
@@ -53,7 +55,7 @@
       return { map, show };
     },
 
-    /* 이름 일부 → 후보 목록 (구마모토 주변 우선) */
+    /* 이름 일부 → 후보 목록 (여행지 주변 우선) */
     token: null,
     async suggest(input) {
       if (input.trim().length < 2) return [];
@@ -62,7 +64,7 @@
       const { AutocompleteSuggestion, AutocompleteSessionToken } = await google.maps.importLibrary('places');
       if (!this.token) this.token = new AutocompleteSessionToken();
       const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-        input, sessionToken: this.token, language: 'ko', region: 'jp',
+        input, sessionToken: this.token, language: 'ko', region: REGION,
         locationBias: { center: CENTER, radius: 50000 },
       });
       return (suggestions || []).filter(s => s.placePrediction).slice(0, 6).map(s => ({
@@ -79,7 +81,11 @@
       const pl = new Place({ id: placeId, requestedLanguage: 'ko' });
       await pl.fetchFields({ fields: ['displayName', 'formattedAddress', 'location', 'googleMapsURI'] });
       this.token = null; // 고르면 검색 묶음 끝
-      return { pid: placeId, name: pl.displayName || '', addr: pl.formattedAddress || '', lat: pl.location.lat(), lng: pl.location.lng(), url: pl.googleMapsURI || '' };
+      const out = { pid: placeId, name: pl.displayName || '', addr: pl.formattedAddress || '', lat: pl.location.lat(), lng: pl.location.lng(), url: pl.googleMapsURI || '' };
+      if (ZH && this.spend('pd', 100)) { // 중국어 이름, 주소 (택시 기사님께 보여주기)
+        try { const z = new Place({ id: placeId, requestedLanguage: 'zh-CN' }); await z.fetchFields({ fields: ['displayName', 'formattedAddress'] }); out.zhName = z.displayName || ''; out.zhAddr = z.formattedAddress || ''; } catch (e) { /* 없어도 됨 */ }
+      }
+      return out;
     },
     /* 대표 사진 : 장소 번호 → 사진 주소 (기기에 3일 보관, 사진 주소 자체는 요금 없음)
        요금이 드는 건 사진 주소를 처음 받아 올 때 한 번 (기기당 하루 150번까지) */
@@ -107,7 +113,7 @@
     forgetPhoto(pid) { LS.set('kmj.ph.' + pid, null); },
     /* 상세 화면용 임베드 주소 (Maps Embed API, 장소 번호로 정확히) */
     embed(pid, q) {
-      return 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(this.key()) + '&language=ko&region=JP&q=' +
+      return 'https://www.google.com/maps/embed/v1/place?key=' + encodeURIComponent(this.key()) + '&language=ko&region=KR&q=' +
         (pid ? 'place_id:' + encodeURIComponent(pid) : encodeURIComponent(q));
     },
   };

@@ -1,11 +1,17 @@
-/* 가족여행 공유 서버 (구글 시트에 연결된 Apps Script)
-   시트 탭 : items (일정, 비용, 예약 등), files (사진을 잘라서 저장)
-   접근 : 가족 링크 끝의 #k=열쇠 (key.gs의 FAMILY_KEY, 공개 저장소에는 없음)
+/* 여행 플래너 공유 서버 (구글 시트에 연결된 Apps Script)
+   여행 여러 개 : key.gs의 TRIPS = { 여행 이름: 열쇠 }. 열쇠가 곧 어느 여행인지 정함
+   시트 탭 : 구마모토는 items, files (예전 그대로), 다른 여행은 여행이름_items, 여행이름_files
+   접근 : 가족 링크 끝의 #t=여행&k=열쇠 (공개 저장소에는 없음)
    구글 지도 키 : key.gs의 MAPS_KEY (있으면 ping 응답으로 가족 기기에만 전달)
-   일반 링크 비밀번호 : 앱 설정에서 정함 → 스크립트 속성 ENTRY_PW (소금:해시, 원래 비밀번호는 저장 안 함)
-     맞으면 가족 열쇠를 돌려줌. 15분 안에 5번 틀리면 15분 잠김 */
+   일반 링크 비밀번호 : 여행마다 앱 설정에서 정함 → 스크립트 속성 ENTRY_PW(구마모토), ENTRY_PW_여행이름 (소금:해시)
+     맞는 여행의 열쇠를 돌려줌. 15분 안에 5번 틀리면 15분 잠김 */
 
 const CHUNK = 45000;
+let TRIP = 'kumamoto'; // 이번 요청의 여행 (열쇠로 정함)
+const tripKeys = () => (typeof TRIPS === 'object' && TRIPS) ? TRIPS : { kumamoto: FAMILY_KEY };
+function tripOfKey(k) { const T = tripKeys(); for (const id in T) if (k && T[id] === k) return id; return null; }
+const tabName = n => TRIP === 'kumamoto' ? n : TRIP + '_' + n;
+const pwProp = id => id === 'kumamoto' ? 'ENTRY_PW' : 'ENTRY_PW_' + id;
 
 function doGet() { return out({ ok: true, message: '여행 서버 동작 중' }); }
 
@@ -14,11 +20,13 @@ function doPost(e) {
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
   /* 비밀번호로 열기 : 가족 링크 없이 들어온 기기 (홈 화면 앱 등) */
   if (req.action === 'unlock') return out(unlock(String(req.pw || '')));
-  /* 가족 링크 열쇠(FAMILY_KEY, key.gs)만 통과 */
+  /* 여행 열쇠(key.gs)만 통과 */
   const given = String(req.pin || '');
-  if (given !== FAMILY_KEY) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
+  const tid = tripOfKey(given);
+  if (!tid) { Utilities.sleep(700); return out({ ok: false, code: 'pin', error: '가족 링크가 아님' }); }
+  TRIP = tid;
 
-  if (req.action === 'ping') return out({ ok: true, key: FAMILY_KEY, mapsKey: typeof MAPS_KEY === 'string' ? MAPS_KEY : '', entryPw: !!PropertiesService.getScriptProperties().getProperty('ENTRY_PW') });
+  if (req.action === 'ping') return out({ ok: true, key: given, trip: TRIP, mapsKey: typeof MAPS_KEY === 'string' ? MAPS_KEY : '', entryPw: !!PropertiesService.getScriptProperties().getProperty(pwProp(TRIP)) });
   if (req.action === 'setEntryPw') return out(setEntryPw(String(req.pw || '')));
   if (req.action === 'file') return out(getFile(String(req.id || '')));
   if (req.action === 'search') return out(search(String(req.q || '').slice(0, 100)));
@@ -37,10 +45,10 @@ function pwHash(pw, salt) {
 }
 function setEntryPw(pw) {
   const props = PropertiesService.getScriptProperties();
-  if (!pw) { props.deleteProperty('ENTRY_PW'); return { ok: true, set: false }; }
+  if (!pw) { props.deleteProperty(pwProp(TRIP)); return { ok: true, set: false }; }
   if (pw.length < 6 || pw.length > 40) return { ok: false, error: '6자 이상 40자 이하' };
   const salt = Utilities.getUuid();
-  props.setProperty('ENTRY_PW', salt + ':' + pwHash(pw, salt));
+  props.setProperty(pwProp(TRIP), salt + ':' + pwHash(pw, salt));
   CacheService.getScriptCache().remove('pwFails');
   return { ok: true, set: true };
 }
@@ -48,10 +56,15 @@ function unlock(pw) {
   const cache = CacheService.getScriptCache();
   const fails = Number(cache.get('pwFails') || 0);
   if (fails >= 5) return { ok: false, code: 'wait', error: '여러 번 틀려서 잠김. 15분 뒤 다시' };
-  const v = PropertiesService.getScriptProperties().getProperty('ENTRY_PW');
-  if (!v) { Utilities.sleep(700); return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' }; }
-  const i = v.indexOf(':'), salt = v.slice(0, i), h = v.slice(i + 1);
-  if (pw && pwHash(pw, salt) === h) { cache.remove('pwFails'); return { ok: true, key: FAMILY_KEY }; }
+  const props = PropertiesService.getScriptProperties(), T = tripKeys(), found = [];
+  let any = false;
+  for (const id in T) {
+    const v = props.getProperty(pwProp(id)); if (!v) continue; any = true;
+    const i = v.indexOf(':'), salt = v.slice(0, i), h = v.slice(i + 1);
+    if (pw && pwHash(pw, salt) === h) found.push({ id, key: T[id], title: tripTitle(id) });
+  }
+  if (!any) { Utilities.sleep(700); return { ok: false, code: 'off', error: '비밀번호 입장이 꺼져 있음. 가족 링크로 열기' }; }
+  if (found.length) { cache.remove('pwFails'); return { ok: true, key: found[0].key, trips: found }; }
   cache.put('pwFails', String(fails + 1), 900);
   Utilities.sleep(800);
   return { ok: false, code: 'bad', error: '비밀번호가 다름' + (fails + 1 >= 3 ? ` (${5 - fails - 1}번 더 틀리면 15분 잠김)` : '') };
@@ -69,8 +82,18 @@ function sheet(name, head) {
   if (!sh) { sh = ss.insertSheet(name); sh.appendRow(head); sh.setFrozenRows(1); }
   return sh;
 }
-const itemsSheet = () => sheet('items', ['id', 'type', 'updatedAt', 'srv', 'json']);
-const filesSheet = () => sheet('files', ['id', 'idx', 'total', 'data']);
+const itemsSheet = () => sheet(tabName('items'), ['id', 'type', 'updatedAt', 'srv', 'json']);
+const filesSheet = () => sheet(tabName('files'), ['id', 'idx', 'total', 'data']);
+/* 여행 이름 (목록 표시용) : 그 여행 items 탭의 trip 줄 */
+function tripTitle(id) {
+  const keep = TRIP; TRIP = id;
+  try {
+    const sh = book().getSheetByName(tabName('items')); if (!sh || sh.getLastRow() < 2) return '';
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues();
+    for (const r of rows) if (r[0] === 'trip') { try { const t = JSON.parse(r[4]); return t.title || ''; } catch (e) { return ''; } }
+    return '';
+  } finally { TRIP = keep; }
+}
 
 function nextSrv() {
   const props = PropertiesService.getScriptProperties();

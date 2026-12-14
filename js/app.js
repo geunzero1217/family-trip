@@ -39,6 +39,12 @@
   /* ---------- 날짜, 돈 ---------- */
   const WD = '일월화수목금토';
   const trip = () => S.get('trip') || { title: '여행', start: ymd(new Date()), nights: 3, rate: 9.5 };
+  /* 여행지 통화 : trip.currency (없으면 엔). unit = 환율 표시 단위 (100엔, 1위안) */
+  const CURS = { JPY: { name: '엔', kname: '엔화', unit: 100, lo: 3, hi: 30, def: 9.5 }, CNY: { name: '위안', kname: '위안화', unit: 1, lo: 100, hi: 400, def: 195 } };
+  const CUR = () => CURS[trip().currency] ? trip().currency : 'JPY';
+  const curI = () => CURS[CUR()];
+  /* 중국 여행 : 지도 앱은 고덕지도(AMAP), 택시 기사님께 보여줄 중국어 이름, 주소 */
+  const isCN = () => trip().country === 'CN';
   const days = () => (Number(trip().nights) || 0) + 1;
   function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function parseD(s) { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); }
@@ -58,11 +64,11 @@
     const all = rates(); let best = null;
     all.forEach(x => { if (x.date <= ds) best = x; });
     if (!best && all.length) best = all[all.length - 1];
-    return best ? Number(best.rate) : (Number(trip().rate) || 9.5);
+    return best ? Number(best.rate) : (Number(trip().rate) || curI().def);
   }
   const expDate = e => (e.day > 0 ? ymd(dayDate(e.day)) : ymd(new Date(e.createdAt || e.updatedAt || Date.now())));
-  const toKRW = (a, cur, ds) => cur === 'JPY' ? a * rateOn(ds || todayStr()) : a;
-  const per100 = r => Math.round(Number(r) * 100).toLocaleString('ko-KR') + '원';
+  const toKRW = (a, cur, ds) => cur && cur !== 'KRW' ? a * rateOn(ds || todayStr()) : a;
+  const per100 = r => Math.round(Number(r) * curI().unit).toLocaleString('ko-KR') + '원';
   const exKRW = e =>toKRW(num(e.amount), e.currency, expDate(e));
   let rateBusy = false;
   async function ensureTodayRate() {
@@ -71,15 +77,16 @@
     rateBusy = true;
     let r = null;
     const get = async u => { const c = new AbortController(); const t = setTimeout(() => c.abort(), 8000); try { return await (await fetch(u, { signal: c.signal })).json(); } finally { clearTimeout(t); } };
-    try { const j = await get('https://open.er-api.com/v6/latest/JPY'); r = j && j.rates && j.rates.KRW; } catch (e) { /* 다음 */ }
-    if (!r) { try { const j = await get('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/jpy.json'); r = j && j.jpy && j.jpy.krw; } catch (e) { /* 다음 */ } }
+    const c = CUR(), lc = c.toLowerCase();
+    try { const j = await get('https://open.er-api.com/v6/latest/' + c); r = j && j.rates && j.rates.KRW; } catch (e) { /* 다음 */ }
+    if (!r) { try { const j = await get('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/' + lc + '.json'); r = j && j[lc] && j[lc].krw; } catch (e) { /* 다음 */ } }
     rateBusy = false;
-    if (!(r > 3 && r < 30) || S.get('rate-' + ds)) return;
+    if (!(r > curI().lo && r < curI().hi) || S.get('rate-' + ds)) return;
     S.put({ id: 'rate-' + ds, type: 'rate', date: ds, rate: Math.round(r * 10000) / 10000, src: 'auto' });
   }
   const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
-  const yen = n => '¥' + Math.round(n).toLocaleString('ko-KR');
-  const money = (a, cur) => cur === 'JPY' ? yen(a) : won(a);
+  const yen = n => CUR() === 'CNY' ? (Math.round(n * 100) / 100).toLocaleString('ko-KR') + '위안' : '¥' + Math.round(n).toLocaleString('ko-KR');
+  const money = (a, cur) => cur && cur !== 'KRW' ? yen(a) : won(a);
   function ago(t) {
     const s = (Date.now() - t) / 1000;
     if (s < 60) return '방금'; if (s < 3600) return Math.floor(s / 60) + '분 전';
@@ -89,7 +96,22 @@
   const people = () => S.list('person').sort((a, b) => (a.order || 0) - (b.order || 0));
   const pname = id => { const p = S.get(id); return p ? p.name : ''; };
   const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
+  /* 고덕지도 (AMAP) : uri.amap.com 주소는 앱이 있으면 앱으로 열림(callnative=1)
+     구글 좌표는 중국 안에서 고덕과 같은 좌표계(GCJ-02)라 coordinate=gaode */
+  const amapName = p => p.zhName || p.title || '';
+  const amapPos = p => p.lng + ',' + p.lat;
+  const amapCity = () => trip().cityZh || trip().city || '';
+  function amapUrl(p) {
+    if (p.lat && p.lng) return 'https://uri.amap.com/marker?position=' + amapPos(p) + '&name=' + encodeURIComponent(amapName(p)) + '&coordinate=gaode&callnative=1';
+    return 'https://uri.amap.com/search?keyword=' + encodeURIComponent(p.zhAddr || p.address || amapName(p)) + '&city=' + encodeURIComponent(amapCity()) + '&callnative=1';
+  }
+  function amapDir(p) {
+    if (p.lat && p.lng) return 'https://uri.amap.com/navigation?to=' + amapPos(p) + ',' + encodeURIComponent(amapName(p)) + '&mode=car&coordinate=gaode&callnative=1';
+    return amapUrl(p);
+  }
+  const MAPAPP = () => isCN() ? '고덕지도 앱' : '구글 지도 앱';
   function mapUrl(p) {
+    if (isCN()) return amapUrl(p);
     if (p.pid) return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.title || p.addr || '') + '&query_place_id=' + encodeURIComponent(p.pid);
     const l = (p.link || '').trim();
     if (/^https?:\/\//.test(l)) return l;
@@ -111,12 +133,13 @@
   }
   const embedUrl = q => 'https://maps.google.com/maps?q=' + encodeURIComponent(q) + '&hl=ko&z=15&output=embed';
   const mapFrame = (q, cls) => `<div class="mapbox ${cls || ''}"><iframe src="${esc(embedUrl(q))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="지도"></iframe></div>`;
-  const dirUrl = p => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(p.pid ? p.title : mapQuery(p)) + (p.pid ? '&destination_place_id=' + encodeURIComponent(p.pid) : '');
+  const dirUrl = p => isCN() ? amapDir(p) : 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(p.pid ? p.title : mapQuery(p)) + (p.pid ? '&destination_place_id=' + encodeURIComponent(p.pid) : '');
   /* 고른 장소(pid)면 구글 장소 번호로 정확하게, 아니면 이름 검색 지도 */
   const placeFrame = (p, cls) => p.pid && window.GMap && GMap.ok()
     ? `<div class="mapbox ${cls || ''}"><iframe src="${esc(GMap.embed(p.pid))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="지도"></iframe></div>`
     : mapFrame(p.lat ? p.lat + ',' + p.lng : mapQuery(p), cls);
   function routeUrl(list) {
+    if (isCN()) return ''; // 고덕지도는 여러 곳 경로 링크가 없음 : 장소마다 길찾기
     if (list.length && list.every(p => p.pid)) {
       const last = list[list.length - 1], mids = list.slice(0, -1).slice(0, 9);
       let u = 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(last.title) + '&destination_place_id=' + encodeURIComponent(last.pid);
@@ -143,6 +166,7 @@
     if (arr.length) S.putMany(arr);
   }
   function seed() {
+    if (S.server && S.tripId !== 'kumamoto') return; // 다른 여행은 서버에 미리 넣어 둠
     const T = Date.now();
     const base = [
       { id: 'trip', type: 'trip', title: '구마모토 가족여행', city: '구마모토', start: '2027-01-08', nights: 3, rate: 9.5 },
@@ -251,7 +275,7 @@
     }
     const d1 = dayDate(1), dn = dayDate(days());
     return `<header class="hero">
-      <div class="hero-row"><span id="sync">${syncPill()}</span><button class="icon-btn light" data-act="settings" aria-label="설정">${I.u('gear')}</button></div>
+      <div class="hero-row">${S.trips.length > 1 ? `<button class="trip-back" data-act="trips">${I.u('left')}여행 목록</button>` : ''}<span id="sync">${syncPill()}</span><button class="icon-btn light" data-act="settings" aria-label="설정">${I.u('gear')}</button></div>
       <div class="hero-art">${I.c('mountain', 'ic a1')}${I.c('castle', 'ic a2')}${I.c('plane', 'ic a3')}</div>
       <span class="dday">${ddayText()}</span>
       <h1>${esc(t.title)}</h1>
@@ -361,7 +385,7 @@
     const p = old ? Object.assign({}, old) : Object.assign({ id: uid('p'), type: 'place', title: '', cat: 'sight', day: ui.day == null ? 1 : ui.day, time: '', memo: '', link: '' }, preset || {});
     p.cat = catOf(p.cat).id;
     const live = window.GMap && GMap.ok();
-    let pick = p.pid ? { pid: p.pid, lat: p.lat, lng: p.lng, addr: p.addr, url: p.link } : null;
+    let pick = p.pid ? { pid: p.pid, lat: p.lat, lng: p.lng, addr: p.addr, url: p.link, zhName: p.zhName, zhAddr: p.zhAddr } : null;
     const ex = old ? S.list('expense').find(e => e.placeId === id) : null;
     const body = `<form class="form">
       <div class="fld"><span>분류</span>${chips('cat', CATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), p.cat, 'cats')}</div>
@@ -380,7 +404,7 @@
       <div class="fld"><span>시간</span><div class="row"><input type="time" name="time" value="${esc(p.time)}"><button type="button" class="btn-ghost" data-clear="time">시간 지우기</button></div></div>
       <label class="fld"><span>메모</span><textarea name="memo" rows="3" placeholder="영업시간, 먹을 메뉴, 예약 여부">${esc(p.memo)}</textarea></label>
       <details class="fld more" ${ex ? 'open' : ''}><summary>비용 (선택)</summary>
-        <div class="money-in"><input name="amount" inputmode="decimal" placeholder="0" value="${ex ? esc(ex.amount) : ''}" autocomplete="off">${chips('currency', [{ val: 'JPY', label: '엔' }, { val: 'KRW', label: '원' }], ex ? ex.currency : 'JPY', 'seg')}</div>
+        <div class="money-in"><input name="amount" inputmode="decimal" placeholder="0" value="${ex ? esc(ex.amount) : ''}" autocomplete="off">${chips('currency', [{ val: CUR(), label: curI().name }, { val: 'KRW', label: '원' }], ex ? ex.currency : CUR(), 'seg')}</div>
         <small class="hint">낸 사람</small>${chips('payer', payerOpts(), ex ? ex.payer : S.me, 'faces')}</details>
       ${editedBy(old)}
       <div class="form-foot">${old ? `<button type="button" class="btn-del" data-del>삭제</button>` : ''}<button class="btn-pri">${old ? '저장' : '추가'}</button></div>
@@ -407,8 +431,10 @@
         /* 구글 지도 키 있으면 : 지도 안에서 고르기 */
         let pm = null, st = null, sq = '';
         const setPick = pl => {
-          pick = pl; f.title.value = pl.name || f.title.value; f.link.value = pl.url || '';
-          $('#picked', w).innerHTML = `${I.u('check')}<span><b>${esc(pl.name)}</b>${esc(pl.addr)}</span>`;
+          // 중국 : 구글 이름이 영어로 오는 곳이 많아서, 한글로 쓴 이름은 그대로 두고 중국어 이름은 따로 저장
+          const keepKo = isCN() && /[가-힣]/.test(f.title.value) && !/[가-힣]/.test(pl.name || '');
+          pick = pl; if (!keepKo) f.title.value = pl.name || f.title.value; f.link.value = pl.url || '';
+          $('#picked', w).innerHTML = `${I.u('check')}<span><b>${esc(pl.name)}${pl.zhName && pl.zhName !== pl.name ? ' ' + esc(pl.zhName) : ''}</b>${esc(pl.zhAddr || pl.addr)}</span>`;
           $('#sugg', w).innerHTML = ''; sq = f.title.value;
         };
         const fallback = () => { if (!$('#pmap iframe', w)) { lastQ = ''; refreshMap(); } };
@@ -452,7 +478,7 @@
           const moved = !old || old.day !== day || old.time !== v.time;
           if (pick && v.link && pick.url && v.link !== pick.url) pick = null; // 링크를 직접 바꾸면 고른 장소 대신 링크
           Object.assign(p, { title: v.title, cat: v.cat, day, time: v.time, link: v.link, memo: v.memo },
-            pick ? { pid: pick.pid, lat: pick.lat, lng: pick.lng, addr: pick.addr } : { pid: '', lat: null, lng: null, addr: '' });
+            pick ? { pid: pick.pid, lat: pick.lat, lng: pick.lng, addr: pick.addr, zhName: pick.zhName || '', zhAddr: pick.zhAddr || '' } : { pid: '', lat: null, lng: null, addr: '', zhName: '', zhAddr: '' });
           if (moved) p.order = orderFor(day, v.time, p.id);
           const twins = sameAs(p);
           if (!day && twins.some(x => x.day > 0)) { const t = twins.find(x => x.day > 0); toast(`이미 ${t.day}일차 일정에 있음`); return; }
@@ -501,6 +527,13 @@
       },
     });
   }
+  /* 택시 기사님께 보여주기 : 중국어 이름, 주소 크게 */
+  const driverCard = (name, addr) => `<button type="button" class="driver" lang="zh-CN" data-act="driver" data-name="${esc(name || '')}" data-addr="${esc(addr || '')}"><small>기사님께 보여주기</small>${name ? `<b>${esc(name)}</b>` : ''}${addr ? `<span>${esc(addr)}</span>` : ''}</button>`;
+  function showDriver(name, addr) {
+    const o = document.createElement('div'); o.className = 'driver-full'; o.lang = 'zh-CN';
+    o.innerHTML = `<p class="dz">请带我去这里</p>${name ? `<b>${esc(name)}</b>` : ''}${addr ? `<span>${esc(addr)}</span>` : ''}<p class="dk">여기로 가 주세요. 화면 누르면 닫힘</p>`;
+    o.onclick = () => o.remove(); document.body.appendChild(o);
+  }
   function showPlace(id) {
     const p = S.get(id); if (!p) return;
     const c = catOf(p.cat), cost = placeCost(p.id);
@@ -511,7 +544,8 @@
       ${p.addr ? `<p class="pd-addr">${esc(p.addr)}</p>` : ''}
       <div class="pd-h"><div class="cat-ic" style="background:${c.bg}">${I.c(c.icon)}</div><div><small>${c.name}, ${esc(when)}</small><b>${esc(p.title)}</b></div></div>
       ${p.memo ? `<p class="pd-memo">${esc(p.memo)}</p>` : ''}
-      <div class="pd-btns"><a class="btn-soft" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} 구글 지도 앱</a><a class="btn-soft" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">${I.u('right')} 길찾기</a></div>
+      ${isCN() && (p.zhName || p.zhAddr) ? driverCard(p.zhName, p.zhAddr) : ''}
+      <div class="pd-btns"><a class="btn-soft" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">${I.u('map')} ${MAPAPP()}</a><a class="btn-soft" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">${I.u('right')} 길찾기</a></div>
       ${cost ? `<p class="pd-cost">비용 ${esc(cost)}</p>` : ''}
       ${editedBy(p)}
       <div class="form-foot">${p.day === 0 ? `<button type="button" class="btn-del soft" data-assign>일정에 넣기</button>` : ''}<button type="button" class="btn-pri" data-edit>${I.u('edit')} 수정</button></div></div>`;
@@ -595,8 +629,9 @@
     return `<div class="card bk" data-act="editBooking" data-id="${b.id}">
       <div class="bk-head">${I.c('hotel')}<div><b>${esc(b.title || '숙소')}</b>${b.address ? `<p>${esc(b.address)}</p>` : ''}</div></div>
       <div class="bk-grid"><div><small>체크인</small><b>${ci}</b>${b.inTime ? `<em>${esc(b.inTime)}</em>` : ''}</div><div><small>체크아웃</small><b>${co}</b>${b.outTime ? `<em>${esc(b.outTime)}</em>` : ''}</div><div><small>숙박</small><b>${nights ? nights + '박' : '-'}</b></div></div>
+      ${isCN() && (b.zhName || b.address) ? driverCard(b.zhName, b.address) : ''}
       ${b.confirm || b.phone ? `<div class="bk-line">${b.confirm ? `<span>예약 번호 <b>${esc(b.confirm)}</b></span>` : ''}${b.phone ? `<a href="tel:${esc(b.phone)}" target="_blank">${esc(b.phone)}</a>` : ''}</div>` : ''}
-      ${b.address || (b.title && !/미정/.test(b.title)) ? mapFrame(mapQuery({ title: b.title, link: b.address }), 'card-map') + `<a class="map-line" href="${esc(mapUrl({ title: b.title, link: b.address }))}" target="_blank" rel="noopener">${I.u('map')}구글 지도 앱에서 보기</a>` : ''}
+      ${b.address || (b.title && !/미정/.test(b.title)) ? mapFrame(b.lat ? b.lat + ',' + b.lng : mapQuery({ title: b.title, link: b.address }), 'card-map') + `<a class="map-line" href="${esc(mapUrl({ title: b.title, link: b.address, lat: b.lat, lng: b.lng, zhName: b.zhName, address: b.address }))}" target="_blank" rel="noopener">${I.u('map')}${MAPAPP()}에서 보기</a>` : ''}
       ${b.memo ? `<p class="card-memo">${esc(b.memo)}</p>` : ''}${thumbs(b)}</div>`;
   }
   function etcCard(b) {
@@ -667,15 +702,15 @@
   function viewMoney() {
     const ex = S.list('expense'), t = trip(), ppl = people();
     const total = ex.reduce((s, e) => s + exKRW(e), 0);
-    const jpy = ex.filter(e => e.currency === 'JPY').reduce((s, e) => s + num(e.amount), 0);
+    const jpy = ex.filter(e => e.currency === CUR()).reduce((s, e) => s + num(e.amount), 0);
     const byCat = ECATS.map(c => ({ c, v: ex.filter(e => (e.cat || 'etc') === c.id).reduce((s, e) => s + exKRW(e), 0) })).filter(x => x.v > 0);
     const share = ppl.length ? total / ppl.length : 0;
     let h = `<section class="card sum">
       <small>총 지출</small><h2>${won(total)}</h2>
-      <p>${jpy ? '엔화 ' + yen(jpy) + ' 포함, ' : ''}1인당 ${won(share)}</p>
+      <p>${jpy ? curI().kname + ' ' + yen(jpy) + ' 포함, ' : ''}1인당 ${won(share)}</p>
       ${total ? `<div class="sbar">${byCat.map(x => `<i style="width:${(x.v / total * 100).toFixed(2)}%;background:${x.c.color}"></i>`).join('')}</div>
       <ul class="legend">${byCat.map(x => `<li><i style="background:${x.c.color}"></i>${x.c.name}<b>${won(x.v)}</b></li>`).join('')}</ul>` : ''}
-      <button class="rate" data-act="rate">오늘 환율 100엔 = ${per100(rateOn(todayStr()))} ${S.get('rate-' + todayStr()) ? (S.get('rate-' + todayStr()).src === 'manual' ? '(직접 입력)' : '(자동)') : '(불러오는 중)'} ${I.u('edit')}</button>
+      <button class="rate" data-act="rate">오늘 환율 ${curI().unit}${curI().name} = ${per100(rateOn(todayStr()))} ${S.get('rate-' + todayStr()) ? (S.get('rate-' + todayStr()).src === 'manual' ? '(직접 입력)' : '(자동)') : '(불러오는 중)'} ${I.u('edit')}</button>
       ${rates().length > 1 ? `<div class="rate-days">${rates().slice(-6).reverse().map(x => `<span>${short(parseD(x.date))} <b>${per100(x.rate)}</b></span>`).join('')}</div>` : ''}
       <p class="hint rate-note">지출은 쓴 날의 환율로 원화 계산. 환율은 하루 한 번 자동으로 불러오고 그날은 고정</p>
     </section>`;
@@ -693,19 +728,19 @@
       if (!items.length) return;
       const sum = items.reduce((s, e) => s + exKRW(e), 0);
       list += `<div class="ex-day"><b>${d ? d + '일차 ' + mdw(dayDate(d)) : '여행 전'}</b><span>${won(sum)}</span></div>`;
-      list += items.map(e => { const c = ecatOf(e.cat); return `<div class="ex" data-act="editExpense" data-id="${e.id}"><div class="cat-ic" style="background:${c.color}22">${I.c(c.icon)}</div><div class="ex-b"><b>${esc(e.title || c.name)}</b><small>${esc(pname(e.payer) || '')}${e.placeId ? ', 일정 연결' : ''}${e.memo ? ', ' + esc(e.memo) : ''}</small></div><div class="ex-a"><b>${money(num(e.amount), e.currency)}</b>${e.currency === 'JPY' ? `<small>${won(exKRW(e))}</small>` : ''}</div></div>`; }).join('');
+      list += items.map(e => { const c = ecatOf(e.cat); return `<div class="ex" data-act="editExpense" data-id="${e.id}"><div class="cat-ic" style="background:${c.color}22">${I.c(c.icon)}</div><div class="ex-b"><b>${esc(e.title || c.name)}</b><small>${esc(pname(e.payer) || '')}${e.placeId ? ', 일정 연결' : ''}${e.memo ? ', ' + esc(e.memo) : ''}</small></div><div class="ex-a"><b>${money(num(e.amount), e.currency)}</b>${e.currency && e.currency !== 'KRW' ? `<small>${won(exKRW(e))}</small>` : ''}</div></div>`; }).join('');
     });
     h += `<h3 class="sec">${I.c('coin', 'ic s')}지출 내역</h3>` + (list ? `<div class="card list">${list}</div>` : empty('coin', '지출 기록 없음', '+ 버튼으로 추가. 일정에 넣은 비용도 여기 모임'));
     return h;
   }
   function editExpense(id) {
     const old = id ? S.get(id) : null;
-    const e0 = old ? Object.assign({}, old) : { id: uid('e'), type: 'expense', title: '', amount: '', currency: 'JPY', cat: 'food', payer: S.me, day: todayDayNo() >= 1 && todayDayNo() <= days() ? todayDayNo() : 0, memo: '', createdAt: Date.now() };
+    const e0 = old ? Object.assign({}, old) : { id: uid('e'), type: 'expense', title: '', amount: '', currency: CUR(), cat: 'food', payer: S.me, day: todayDayNo() >= 1 && todayDayNo() <= days() ? todayDayNo() : 0, memo: '', createdAt: Date.now() };
     const place = e0.placeId ? S.get(e0.placeId) : null;
     const body = `<form class="form">
       ${place ? `<p class="linked">${I.u('map')} 일정 "${esc(place.title)}"의 비용</p>` : ''}
       <div class="fld"><span>분류</span>${chips('cat', ECATS.map(c => ({ val: c.id, label: c.name, icon: c.icon })), e0.cat, 'cats')}</div>
-      <div class="fld"><span>금액</span><div class="money-in big"><input name="amount" inputmode="decimal" placeholder="0" value="${esc(e0.amount)}" required autocomplete="off" ${old ? '' : 'autofocus'}>${chips('currency', [{ val: 'JPY', label: '엔' }, { val: 'KRW', label: '원' }], e0.currency, 'seg')}</div><small class="hint" id="conv"></small></div>
+      <div class="fld"><span>금액</span><div class="money-in big"><input name="amount" inputmode="decimal" placeholder="0" value="${esc(e0.amount)}" required autocomplete="off" ${old ? '' : 'autofocus'}>${chips('currency', [{ val: CUR(), label: curI().name }, { val: 'KRW', label: '원' }], e0.currency, 'seg')}</div><small class="hint" id="conv"></small></div>
       <label class="fld"><span>내용</span><input name="title" value="${esc(e0.title)}" placeholder="예 : 점심 라멘" autocomplete="off"></label>
       <div class="fld"><span>날짜</span>${chips('day', dayOpts('여행 전'), e0.day || 0)}</div>
       <div class="fld"><span>낸 사람</span>${chips('payer', payerOpts(), e0.payer, 'faces')}</div>
@@ -715,7 +750,7 @@
     openSheet({
       title: old ? '지출 수정' : '지출 추가', body, mount(w) {
         const f = $('form', w);
-        const conv = () => { const v = formVals(f); const a = num(v.amount); $('#conv', w).textContent = a && v.currency === 'JPY' ? '약 ' + won(toKRW(a, 'JPY', expDate({ day: Number(v.day) || 0, createdAt: e0.createdAt }))) : ''; };
+        const conv = () => { const v = formVals(f); const a = num(v.amount); $('#conv', w).textContent = a && v.currency !== 'KRW' ? '약 ' + won(toKRW(a, v.currency, expDate({ day: Number(v.day) || 0, createdAt: e0.createdAt }))) : ''; };
         f.addEventListener('input', conv); f.addEventListener('change', conv); conv();
         f.onsubmit = ev => {
           ev.preventDefault();
@@ -730,8 +765,8 @@
   }
   function editRate() {
     const ds = todayStr();
-    const body = `<form class="form"><div class="fld"><span>오늘(${mdw(new Date())}) 100엔에 몇 원</span><div class="money-in big"><input name="r" inputmode="decimal" value="${Math.round(rateOn(ds) * 100)}" autofocus autocomplete="off"><em class="unit">원</em></div><small class="hint">자동으로 불러온 환율 대신 환전한 환율이나 카드 환율을 쓰고 싶을 때만 고치기. 오늘 쓴 지출에 적용</small></div><div class="form-foot"><button class="btn-pri">저장</button></div></form>`;
-    openSheet({ title: '오늘 환율', body, mount(w) { $('form', w).onsubmit = e => { e.preventDefault(); const r = num(formVals(e.target).r); if (r > 0) { S.put({ id: 'rate-' + ds, type: 'rate', date: ds, rate: r / 100, src: 'manual' }); } closeSheet(); }; } });
+    const body = `<form class="form"><div class="fld"><span>오늘(${mdw(new Date())}) ${curI().unit}${curI().name}에 몇 원</span><div class="money-in big"><input name="r" inputmode="decimal" value="${Math.round(rateOn(ds) * curI().unit)}" autofocus autocomplete="off"><em class="unit">원</em></div><small class="hint">자동으로 불러온 환율 대신 환전한 환율이나 카드 환율을 쓰고 싶을 때만 고치기. 오늘 쓴 지출에 적용</small></div><div class="form-foot"><button class="btn-pri">저장</button></div></form>`;
+    openSheet({ title: '오늘 환율', body, mount(w) { $('form', w).onsubmit = e => { e.preventDefault(); const r = num(formVals(e.target).r); if (r > 0) { S.put({ id: 'rate-' + ds, type: 'rate', date: ds, rate: r / curI().unit, src: 'manual' }); } closeSheet(); }; } });
   }
 
   /* ---------- 여행자 ---------- */
@@ -899,7 +934,8 @@
       <div class="set-info">
         <p><b>저장 방식</b> ${S.server ? '가족 공유 서버 (구글 시트)' : '이 기기에만 저장 (테스트 모드)'}</p>
         ${S.server ? `<p><b>마지막 동기화</b> ${Sync.lastOk ? ago(Sync.lastOk) : '아직'}${S.pendingCount() ? `, 보낼 것 ${S.pendingCount()}개` : ''}</p>` : ''}
-        ${S.server ? `<p><b>일반 링크 비밀번호</b> <span data-epw-state>확인 중</span></p>` : ''}
+        ${S.server ? `<p><b>일반 링크 비밀번호</b> <span data-epw-state>확인 중</span> <small class="muted">(이 여행만)</small></p>` : ''}
+        ${S.server ? `<div class="set-btns"><button type="button" class="btn-soft" data-act="trips">${I.u('left')} 여행 목록</button><button type="button" class="btn-soft" data-act="addTrip">${I.u('plus')} 다른 여행 추가</button></div>` : ''}
         <div class="set-btns">${S.server ? `<button type="button" class="btn-soft" data-epw>${I.u('edit')} 비밀번호 정하기</button>` : ''}<button type="button" class="btn-soft" data-share>${I.u('share')} 가족 링크 공유</button><button type="button" class="btn-soft" data-backup>${I.u('download')} 백업 받기</button></div>
         <p class="muted">홈 화면에 추가하면 앱처럼 사용. 아이폰 : 사파리 공유 버튼 → 홈 화면에 추가. 갤럭시 : 크롬 메뉴 → 홈 화면에 추가. 홈 화면 앱은 처음 열 때 비밀번호 한 번 입력</p>
       </div></form>`;
@@ -926,12 +962,30 @@
     });
   }
 
+  /* ---------- 여행 목록 (여행 2개 이상, 앱 처음 켤 때) ---------- */
+  function renderTrips() {
+    const dd = t => {
+      if (!t.start) return '';
+      const st = parseD(t.start), now = new Date(); now.setHours(0, 0, 0, 0);
+      const n = Math.round((now - st) / 864e5) + 1, len = (Number(t.nights) || 0) + 1;
+      return n < 1 ? 'D-' + (1 - n) : n <= len ? '여행 ' + n + '일차' : '다녀온 여행';
+    };
+    const range2 = t => { if (!t.start) return '처음 열면 날짜 표시'; const a = parseD(t.start), b = parseD(t.start); b.setDate(b.getDate() + (Number(t.nights) || 0)); return mdw(a) + ' ~ ' + mdw(b) + (t.nights != null ? ', ' + t.nights + '박 ' + (Number(t.nights) + 1) + '일' : ''); };
+    const list = S.trips.slice().sort((a, b) => String(a.start || '9').localeCompare(String(b.start || '9')));
+    $('#app').innerHTML = `<div class="trips">
+      <header class="trips-h"><h1>여행 플래너</h1><p>여행을 눌러서 열기</p></header>
+      ${list.map(t => `<button class="trip-card" data-act="openTrip" data-id="${esc(t.id)}">
+        <span class="dday">${esc(dd(t) || '열기')}</span><b>${esc(t.title || t.id)}</b><small>${esc(range2(t))}</small>${I.u('right')}</button>`).join('')}
+      <button class="add-row" data-act="addTrip">${I.u('plus')}<span>다른 여행 추가 (비밀번호)</span></button>
+    </div>`;
+  }
+
   /* ---------- 입구 화면 ---------- */
-  function renderNoKey() {
-    $("#app").innerHTML = `<div class="gate">
+  function renderNoKey(adding) {
+    $("#app").innerHTML = `<div class="gate">${S.trips.length ? `<button class="gate-back" data-act="trips">${I.u('left')}여행 목록</button>` : ''}
       <div class="gate-art">${I.c("passport", "ic big")}${I.c("plane", "ic big")}</div>
-      <h1>비밀번호로 열기</h1>
-      <p>여권, QR이 들어 있어서 가족만 열 수 있음. 가족 링크로 열면 비밀번호 없이 바로 열림</p>
+      <h1>${adding ? '다른 여행 추가' : '비밀번호로 열기'}</h1>
+      <p>${adding ? '그 여행에 정해 둔 비밀번호 입력' : '여권, QR이 들어 있어서 가족만 열 수 있음. 가족 링크로 열면 비밀번호 없이 바로 열림'}</p>
       <form class="gate-f" id="unlock">
         <input type="password" name="pw" placeholder="비밀번호" autocomplete="current-password" required>
         <p class="gate-err"></p>
@@ -945,7 +999,12 @@
       btn.disabled = true; btn.textContent = '확인 중'; err.textContent = '';
       try {
         const r = await Sync.call('unlock', { pw });
-        if (r && r.ok && r.key) { S.setPin(r.key); location.reload(); return; }
+        if (r && r.ok && r.key) {
+          const list = r.trips && r.trips.length ? r.trips : [{ id: 'kumamoto', key: r.key }];
+          S.addTrips(list);
+          if (list.length === 1) S.openTrip(list[0].id); else S.showList();
+          return;
+        }
         err.textContent = (r && r.error) || '열지 못함. 다시';
       } catch (x) { err.textContent = '인터넷 연결 확인 후 다시'; }
       btn.disabled = false; btn.textContent = '열기'; f.pw.select();
@@ -953,7 +1012,7 @@
   }
   /* 가족 링크 공유 : 받을 사람을 고르면 그 사람 기기는 누구세요 없이 바로 열림 */
   function shareLink() {
-    const base = location.origin + location.pathname + (S.server && S.pin ? '#k=' + S.pin : '');
+    const base = location.origin + location.pathname + (S.server && S.pin ? (S.tripId && S.tripId !== 'kumamoto' ? '#t=' + S.tripId + '&k=' : '#k=') + S.pin : '');
     const body = `<div class="pick-list">${people().map(p => `<button class="pick" data-me="${p.id}">${I.face(p.face, 'face')}<b>${esc(p.name)}</b><span>에게 보낼 링크</span>${I.u('share')}</button>`).join('')}
       <button class="pick" data-me=""><b>아무나</b><span>처음 열 때 누구인지 고름</span>${I.u('share')}</button></div>`;
     openSheet({
@@ -1012,9 +1071,14 @@
   function render() {
     pendingRender = false;
     document.documentElement.classList.toggle('big', !!LS.get('kmj.big', false));
+    if (S.addMode) return renderNoKey(true);
+    if (S.server && !S.tripId && S.trips.length) return renderTrips();
     if (S.server && !S.pin) return renderNoKey();
     if (!S.get('trip')) return renderLoading();
     if (!S.me || !S.get(S.me)) return renderWho();
+    const tt = trip(); S.saveTripMeta({ title: tt.title, start: tt.start, nights: tt.nights });
+    if (window.GMap) GMap.setArea({ lat: tt.lat, lng: tt.lng, region: isCN() ? 'cn' : 'jp', zh: isCN() });
+    document.title = tt.title || '여행 플래너';
     const view = { plan: viewPlan, book: viewBook, money: viewMoney, people: viewPeople, check: viewCheck }[ui.tab] || viewPlan;
     const dScroll = $('#dchips') ? $('#dchips').scrollLeft : null;
     $('#app').innerHTML = `${topBar()}<main class="main">${view()}</main>${tabBar()}`;
@@ -1091,6 +1155,10 @@
     editNote(el) { editNote(el.dataset.id); },
     addNote() { editNote(null); },
     settings() { settings(); },
+    driver(el) { showDriver(el.dataset.name, el.dataset.addr); },
+    trips() { S.showList(); },
+    openTrip(el) { S.openTrip(el.dataset.id); },
+    addTrip() { S.showAdd(); },
     sync() { if (S.server) { Sync.run(); toast('동기화 중'); } else toast('테스트 모드 : 이 기기에만 저장'); },
     iam(el) { S.setMe(el.dataset.id); render(); },
     retry() { Sync.run().then(() => { if (!S.get('trip') && Sync.lastOk) seed(); render(); }); },
@@ -1181,6 +1249,13 @@
     const openCard = e.target.closest('.tl.open .tl-card, .checks li.open .ck-row'); // 삭제 버튼 열린 카드 누르면 닫기만
     if (openCard) { e.stopPropagation(); e.preventDefault(); closeSwipes(); }
   }, true);
+  /* 시트(설정, 장소 상세) 안의 버튼 중 몇 개는 화면 밖에서도 동작 */
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act="driver"],[data-act="trips"],[data-act="addTrip"]');
+    if (!b || $('#app').contains(b)) return;
+    e.preventDefault();
+    if (b.dataset.act === 'driver') showDriver(b.dataset.name, b.dataset.addr); else ACT[b.dataset.act](b);
+  });
   document.addEventListener('click', e => {
     if (e.target.closest('a[href]')) return;
     const el = e.target.closest('[data-act]');
@@ -1203,11 +1278,11 @@
     const hk = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{8,})/) || [])[1];
     const hm = (location.hash.match(/[#&]me=([A-Za-z0-9_-]+)/) || [])[1];
     if (hm && !S.me) S.setMe(hm); // 사람별 링크 : 처음 여는 기기는 누구세요 건너뜀
-    if (hk) { S.setPin(hk); history.replaceState(null, '', location.pathname + location.search); }
+    if (hk) history.replaceState(null, '', location.pathname + location.search); // 열쇠는 store.js가 저장함
     if (!S.server) { if (!S.get('trip')) seed(); fillFlightTimes(); render(); ensureTodayRate(); }
     else {
       render();
-      if (S.pin) {
+      if (S.pin && S.tripId) {
         /* 예전 숫자 비밀번호로 들어온 기기는 긴 열쇠로 바꿈 */
         if (S.pin.length < 12) { try { const r = await Sync.call('ping', {}); if (r.ok && r.key) S.setPin(r.key); } catch (e) { /* 다음에 */ } }
         Sync.call('ping', {}).then(r => { if (r && r.ok) GMap.setKey(r.mapsKey || ''); }).catch(() => { });

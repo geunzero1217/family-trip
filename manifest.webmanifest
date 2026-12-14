@@ -1,6 +1,6 @@
 {
-  "name": "구마모토 가족여행",
-  "short_name": "가족여행",
+  "name": "여행 플래너",
+  "short_name": "여행",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

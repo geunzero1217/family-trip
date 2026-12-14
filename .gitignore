@@ -4,3 +4,6 @@ server/.clasp.json
 *.backup.json
 trip-backup-*.json
 server/key.gs
+
+# 여행별 가족 링크 (열쇠 포함, 올리지 말 것)
+내 링크.txt
