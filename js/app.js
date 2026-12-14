@@ -975,7 +975,7 @@
     $('#app').innerHTML = `<div class="trips">
       <header class="trips-h"><h1>여행 플래너</h1><p>여행을 눌러서 열기</p></header>
       ${list.map(t => `<button class="trip-card" data-act="openTrip" data-id="${esc(t.id)}">
-        <span class="dday">${esc(dd(t) || '열기')}</span><b>${esc(t.title || t.id)}</b><small>${esc(range2(t))}</small>${I.u('right')}</button>`).join('')}
+        <span class="dday">${esc(dd(t) || '열기')}</span><b>${esc(t.title || ({ kumamoto: '구마모토 가족여행', qingdao: '칭다오 여행' })[t.id] || t.id)}</b><small>${esc(range2(t))}</small>${I.u('right')}</button>`).join('')}
       <button class="add-row" data-act="addTrip">${I.u('plus')}<span>다른 여행 추가 (비밀번호)</span></button>
     </div>`;
   }
@@ -1278,7 +1278,7 @@
     const hk = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{8,})/) || [])[1];
     const hm = (location.hash.match(/[#&]me=([A-Za-z0-9_-]+)/) || [])[1];
     if (hm && !S.me) S.setMe(hm); // 사람별 링크 : 처음 여는 기기는 누구세요 건너뜀
-    if (hk) history.replaceState(null, '', location.pathname + location.search); // 열쇠는 store.js가 저장함
+    if (hk || /[#&]all=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); // 열쇠는 store.js가 저장함
     if (!S.server) { if (!S.get('trip')) seed(); fillFlightTimes(); render(); ensureTodayRate(); }
     else {
       render();
@@ -1303,6 +1303,6 @@
     }).catch(() => { });
   }
   }
-  window.addEventListener('hashchange', () => { if (/[#&]k=/.test(location.hash)) location.reload(); });
+  window.addEventListener('hashchange', () => { if (/[#&](k|all)=/.test(location.hash)) location.reload(); });
   boot();
 })();

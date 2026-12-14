@@ -28,6 +28,12 @@
     if (t) t.key = hk; else trips.push({ id, key: hk });
     cur = id; SS.set('tp.list', null);
   }
+  // 여러 여행 한 번에 : #all=kumamoto~열쇠,qingdao~열쇠 → 모두 추가하고 여행 목록부터
+  const ha = (location.hash.match(/[#&]all=([A-Za-z0-9_~,-]+)/) || [])[1];
+  if (ha) {
+    ha.split(',').forEach(x => { const m = x.split('~'); if (m.length !== 2 || !/^[a-z0-9_-]{2,30}$/.test(m[0]) || m[1].length < 8) return; const t = trips.find(y => y.id === m[0]); if (t) t.key = m[1]; else trips.push({ id: m[0], key: m[1] }); });
+    cur = ''; SS.set('tp.list', '1');
+  }
   if (!SERVER) cur = 'kumamoto'; // 테스트 모드 : 이 기기에만, 여행 하나
   else {
     if (cur && !trips.find(x => x.id === cur)) cur = '';

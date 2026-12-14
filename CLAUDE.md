@@ -65,5 +65,5 @@
 - 앱 : `tp.trips`에 여행 목록, 지금 여행은 sessionStorage `tp.cur`. 여행 2개 이상이면 앱을 켤 때 여행 목록부터. 저장 이름은 구마모토 `kmj.`, 다른 여행 `tp.여행이름.`
 - 여행 정보(`trip` 항목) : `currency` (JPY, CNY), `country` (CN이면 고덕지도 링크, 기사님께 보여주기), `lat`, `lng` (장소 검색 중심), `cityZh`
 - 고덕지도 : `uri.amap.com/marker`, `/navigation` + `coordinate=gaode&callnative=1`. 구글 좌표가 중국 안에서 고덕과 맞는 것 확인 (잔교 50m 축척)
-- 내 칭다오 링크는 폴더의 `내 링크.txt` (gitignore, 올리지 말 것)
+- 여러 여행 한 번에 : `#all=kumamoto~열쇠,qingdao~열쇠&me=per-me` → 모두 추가하고 여행 목록부터. 내 링크는 폴더의 `내 링크.txt` (gitignore, 올리지 말 것)
 - 로컬 흉내 서버 : 칭다오 `http://localhost:8090/?server=1#t=qingdao&k=localqingdao0000`
